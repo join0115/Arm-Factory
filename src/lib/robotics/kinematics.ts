@@ -15,6 +15,7 @@ export interface ArmConfig {
   base: Vec2;
   links: [number, number, number]; // 링크 길이 L1, L2, L3 (m)
   limits: [Limit, Limit, Limit]; // 관절 회전 범위 (rad)
+  floorY?: number; // 바닥 높이 — 팔꿈치·손목·끝점이 이보다 아래로 가면 안 됨 (없으면 검사 안 함)
 }
 
 const DEG = Math.PI / 180;
@@ -27,8 +28,11 @@ export const DEFAULT_ARM: ArmConfig = {
   limits: [
     [deg(-10), deg(190)], // 어깨: 바닥 아래로는 거의 못 내려감
     [deg(-150), deg(150)], // 팔꿈치
-    [deg(-120), deg(120)], // 손목
+    // 손목: 산업용 로봇처럼 넓게. ±120° 였을 때는 오른쪽→왼쪽으로 넘어가며 수직을 유지하려면
+    // 그리퍼가 반드시 한 바퀴(360°) 돌아야 했다 (관절 합 -90° → +270°). ±270° 면 -270° 로 표현 가능.
+    [deg(-270), deg(270)],
   ],
+  floorY: 0,
 };
 
 /** 각도를 (-pi, pi] 로 정규화 */
@@ -96,7 +100,23 @@ export type Elbow = "up" | "down";
 
 export type IKResult =
   | { ok: true; q: Joints }
-  | { ok: false; reason: "unreachable" | "joint_limit" };
+  | { ok: false; reason: FailReason };
+
+export type FailReason = "unreachable" | "joint_limit" | "floor";
+
+/** 실패 이유 중 더 구체적인 것 (닿긴 하는데 막혔다 > 아예 안 닿는다) */
+function moreSpecific(a: FailReason, b: FailReason): FailReason {
+  const rank = { unreachable: 0, joint_limit: 1, floor: 2 } as const;
+  return rank[b] > rank[a] ? b : a;
+}
+
+/** 팔꿈치·손목·끝점이 모두 바닥 위에 있는지 */
+export function aboveFloor(arm: ArmConfig, q: Joints, eps = 1e-9): boolean {
+  if (arm.floorY === undefined) return true;
+  return jointPositions(arm, q)
+    .slice(1)
+    .every((p) => p.y >= arm.floorY! - eps);
+}
 
 /**
  * 역기구학 (해석해): 끝점 자세(x, y, phi) → 관절 각도
@@ -121,7 +141,31 @@ export function inverseKinematics(arm: ArmConfig, target: Pose, elbow: Elbow = "
 
   const q = wrapIntoLimits(arm, [normalizeAngle(q1), q2, normalizeAngle(q3)]);
   if (!withinLimits(arm, q)) return { ok: false, reason: "joint_limit" };
+  if (!aboveFloor(arm, q)) return { ok: false, reason: "floor" };
   return { ok: true, q };
+}
+
+/**
+ * 같은 자세를 나타내는 각도 표현(±2π) 중, 관절 제한 안에서 기준 자세(ref)에 가장 가까운 것.
+ * 손목처럼 회전 범위가 360° 를 넘는 관절은 같은 방향을 두 가지 각도로 표현할 수 있어서,
+ * 지금 자세에 가까운 쪽을 골라야 관절이 한 바퀴 휙 돌지 않는다.
+ */
+export function nearestEquivalent(arm: ArmConfig, q: Joints, ref: Joints): Joints {
+  return q.map((qi, i) => {
+    const [lo, hi] = arm.limits[i];
+    let best = qi;
+    let bestD = Infinity;
+    for (const k of [-2, -1, 0, 1, 2]) {
+      const c = qi + 2 * Math.PI * k;
+      if (c < lo - 1e-9 || c > hi + 1e-9) continue;
+      const d = Math.abs(c - ref[i]);
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    return best;
+  }) as Joints;
 }
 
 export function jointDistance(a: Joints, b: Joints): number {
@@ -143,7 +187,7 @@ export function inverseKinematicsPosition(
   const phi0 = current[0] + current[1] + current[2];
   let best: Joints | null = null;
   let bestCost = Infinity;
-  let sawLimit = false;
+  let blocked: FailReason = "unreachable";
 
   for (let k = 0; k <= 180 / stepDeg; k++) {
     for (const sign of k === 0 ? [1] : [1, -1]) {
@@ -151,14 +195,15 @@ export function inverseKinematicsPosition(
       for (const elbow of ["up", "down"] as const) {
         const r = inverseKinematics(arm, { ...target, phi }, elbow);
         if (!r.ok) {
-          if (r.reason === "joint_limit") sawLimit = true;
+          blocked = moreSpecific(blocked, r.reason);
           continue;
         }
         // 자세 변화가 적은 해를 우선 (phi 변화에 작은 가중치)
-        const cost = jointDistance(r.q, current) + 0.1 * deg(k * stepDeg);
+        const q = nearestEquivalent(arm, r.q, current);
+        const cost = jointDistance(q, current) + 0.1 * deg(k * stepDeg);
         if (cost < bestCost) {
           bestCost = cost;
-          best = r.q;
+          best = q;
         }
       }
     }
@@ -167,7 +212,7 @@ export function inverseKinematicsPosition(
   }
 
   if (best) return { ok: true, q: best };
-  return { ok: false, reason: sawLimit ? "joint_limit" : "unreachable" };
+  return { ok: false, reason: blocked };
 }
 
 /**
@@ -185,12 +230,70 @@ export function inverseKinematicsFixedOrientation(
   const down = inverseKinematics(arm, { ...target, phi }, "down");
   const candidates = [up, down].filter((r): r is { ok: true; q: Joints } => r.ok);
   if (candidates.length === 0) {
-    const limited = up.ok === false && up.reason === "joint_limit";
-    const limitedDown = down.ok === false && down.reason === "joint_limit";
-    return { ok: false, reason: limited || limitedDown ? "joint_limit" : "unreachable" };
+    let blocked: FailReason = "unreachable";
+    for (const r of [up, down]) if (!r.ok) blocked = moreSpecific(blocked, r.reason);
+    return { ok: false, reason: blocked };
   }
-  candidates.sort((a, b) => jointDistance(a.q, current) - jointDistance(b.q, current));
-  return candidates[0];
+  const near = candidates.map((c) => ({ ok: true as const, q: nearestEquivalent(arm, c.q, current) }));
+  near.sort((a, b) => jointDistance(a.q, current) - jointDistance(b.q, current));
+  return near[0];
+}
+
+export type PreferResult =
+  | { ok: true; q: Joints; tilt: number } // tilt: 선호 방향에서 벗어난 각도 (rad, 0 이면 정확히 일치)
+  | { ok: false; reason: FailReason };
+
+export interface PreferOptions {
+  stepDeg?: number; // 방향 후보 간격
+  tiltWeight?: number; // 기울기 1rad 의 비용
+  proximityWeight?: number; // 현재 자세에서 관절 이동 1rad 의 비용
+  flipPenalty?: number; // 팔꿈치 방향(q2 부호)을 바꾸는 비용 — 경계에서 왔다갔다 하지 않게(히스테리시스)
+}
+
+/**
+ * 선호 방향 역기구학 ("수직 우선") — 팔이 **가야 할 목표 자세**를 고른다.
+ *
+ * 그리퍼 방향 후보(선호 방향 ±180°)와 팔꿈치 두 해를 모두 풀어서
+ *   비용 = tiltWeight × 기울기 + proximityWeight × 관절 이동량 + (팔꿈치 방향이 바뀌면 flipPenalty)
+ * 가 가장 작은 해를 고른다.
+ *
+ * 평면 3관절 팔은 오른쪽과 왼쪽에서 수직으로 집는 자세의 팔꿈치 방향이 반대라서,
+ * 낮은 높이에서는 두 자세를 '연속으로' 잇는 경로가 존재하지 않는다(팔을 펴야 하는데 공간이 없음).
+ * → 이 함수는 목표만 고르고, 실제 움직임은 motion.ts 의 관절 속도 제한으로 부드럽게 만든다.
+ *   (산업용 로봇의 자세 재구성 동작과 같은 방식)
+ */
+export function inverseKinematicsPreferOrientation(
+  arm: ArmConfig,
+  target: Vec2,
+  preferredPhi: number,
+  current: Joints,
+  { stepDeg = 1, tiltWeight = 3, proximityWeight = 1, flipPenalty = 1 }: PreferOptions = {},
+): PreferResult {
+  let best: { q: Joints; tilt: number; cost: number } | null = null;
+  let blocked: FailReason = "unreachable";
+  const currentBranch = Math.sign(current[1]);
+
+  for (let k = 0; k <= 180 / stepDeg; k++) {
+    const tilt = deg(k * stepDeg);
+    for (const sign of k === 0 || k * stepDeg === 180 ? [1] : [1, -1]) {
+      const phi = preferredPhi + sign * tilt;
+      for (const elbow of ["up", "down"] as const) {
+        const r = inverseKinematics(arm, { ...target, phi }, elbow);
+        if (!r.ok) {
+          blocked = moreSpecific(blocked, r.reason);
+          continue;
+        }
+        const q = nearestEquivalent(arm, r.q, current);
+        const flipped = currentBranch !== 0 && Math.sign(q[1]) === -currentBranch;
+        const cost =
+          tiltWeight * tilt + proximityWeight * jointDistance(q, current) + (flipped ? flipPenalty : 0);
+        if (!best || cost < best.cost) best = { q, tilt, cost };
+      }
+    }
+  }
+
+  if (best) return { ok: true, q: best.q, tilt: best.tilt };
+  return { ok: false, reason: blocked };
 }
 
 /** 위에서 수직으로 집는 방향 (그리퍼가 -y 를 향함) */

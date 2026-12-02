@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  type FailReason,
   type Joints,
+  type PreferOptions,
+  type Vec2,
   DEFAULT_ARM,
   PHI_DOWN,
   SINGULARITY_THRESHOLD,
@@ -10,13 +13,13 @@ import {
   fixedOrientationWorkspace,
   forwardKinematics,
   inverseKinematics,
-  inverseKinematicsFixedOrientation,
-  inverseKinematicsPosition,
   jointPositions,
   manipulability,
   maxReach,
+  nearestEquivalent,
   toDeg,
 } from "@/lib/robotics/kinematics";
+import { MotionController } from "@/lib/robotics/motion";
 import { type View, fitView, screenToWorld, worldToScreen } from "@/lib/robotics/view";
 import styles from "./ArmLab.module.css";
 
@@ -28,13 +31,22 @@ const TRAIL_MAX = 120;
 const GRAB_RADIUS_PX = 28;
 const NEAR_LIMIT = deg(3);
 
-type Status = { kind: "ok" } | { kind: "unreachable" } | { kind: "joint_limit" };
+type Status = { kind: "ok" } | { kind: FailReason };
+const TILT_NOTICE = deg(1);
 
 /** 드래그할 때 그리퍼 방향을 어떻게 할지 */
 type GripMode = "down" | "lock" | "free";
 const GRIP_MODES: { id: GripMode; label: string; desc: string }[] = [
-  { id: "down", label: "⬇ 수직 잡기", desc: "그리퍼가 항상 바로 아래(-90°)를 향해요. 위에서 물건을 집을 때." },
-  { id: "lock", label: "🔒 각도 유지", desc: "드래그를 시작할 때의 그리퍼 방향을 그대로 유지해요." },
+  {
+    id: "down",
+    label: "⬇ 수직 우선",
+    desc: "가능하면 그리퍼를 바로 아래(-90°)로 유지해요. 수직이 불가능한 곳에선 필요한 만큼만 기울고, 손을 떼면 다시 수직으로 정렬해요.",
+  },
+  {
+    id: "lock",
+    label: "🔒 각도 유지",
+    desc: "드래그를 시작할 때의 그리퍼 방향을 유지해요. 불가능한 곳에선 필요한 만큼만 기울어요.",
+  },
   { id: "free", label: "↔ 자유", desc: "위치만 맞추고 방향은 관절이 가장 적게 움직이는 쪽으로." },
 ];
 const WS_DOWN = fixedOrientationWorkspace(ARM, PHI_DOWN);
@@ -50,14 +62,17 @@ export default function ArmLab() {
   const trailRef = useRef<{ x: number; y: number }[]>([]);
   const draggingRef = useRef(false);
 
+  // 팔의 실제 움직임은 제어기가 담당 (관절 속도 제한 + 자세 재구성). 화면은 매 프레임 그 결과를 그린다.
+  const [mc] = useState(() => new MotionController(ARM, HOME));
+  const rafRef = useRef<number | null>(null);
+  const lastTargetRef = useRef<Vec2 | null>(null);
+
   const [q, setQ] = useState<Joints>(HOME);
+  const [reconfiguring, setReconfiguring] = useState(false);
+  const [tilt, setTilt] = useState(0);
   const [mode, setMode] = useState<GripMode>("down");
   const modeRef = useRef<GripMode>("down");
   const lockPhiRef = useRef(PHI_DOWN);
-  const qRef = useRef<Joints>(HOME);
-  useEffect(() => {
-    qRef.current = q;
-  }, [q]);
   const [status, setStatus] = useState<Status>({ kind: "ok" });
   const [target, setTarget] = useState<{ x: number; y: number } | null>(null);
   const [size, setSize] = useState({ w: 800, h: 480 });
@@ -271,7 +286,46 @@ export default function ArmLab() {
     ctx.setLineDash([]);
   }, [q, size, target, status.kind, pose, nearLimit, mode]);
 
-  // ── 마우스/터치로 끝점 끌기 (역기구학) ──
+  // ── 애니메이션 루프: 제어기가 목표에 도착할 때까지 매 프레임 한 걸음씩 ──
+  const runLoop = useCallback(() => {
+    if (rafRef.current !== null) return;
+    let last = performance.now();
+    const frame = (now: number) => {
+      // 탭 전환 등으로 프레임이 밀려도 한 번에 크게 움직이지 않게
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      setQ([...mc.tick(dt)] as Joints);
+      setReconfiguring(mc.via !== null);
+      if (mc.moving || draggingRef.current) {
+        rafRef.current = requestAnimationFrame(frame);
+      } else {
+        rafRef.current = null;
+      }
+    };
+    rafRef.current = requestAnimationFrame(frame);
+  }, [mc]);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    },
+    [],
+  );
+
+  /** 모드별 선호 방향과 비용 설정 */
+  const preference = useCallback((): { phi: number; opts?: PreferOptions } => {
+    if (modeRef.current === "down") return { phi: PHI_DOWN };
+    if (modeRef.current === "lock") return { phi: lockPhiRef.current };
+    // 자유: 지금 방향을 약하게만 선호 → 관절이 적게 움직이는 쪽
+    return { phi: forwardKinematics(ARM, mc.goal).phi, opts: { tiltWeight: 0.3 } };
+  }, [mc]);
+
+  const applyResult = useCallback((r: ReturnType<MotionController["setTarget"]>) => {
+    setStatus(r.ok ? { kind: "ok" } : { kind: r.reason });
+    if (r.ok) setTilt(modeRef.current === "free" ? 0 : r.tilt);
+  }, []);
+
+  // ── 마우스/터치로 끝점 끌기 (역기구학 → 제어기 목표) ──
   const moveTo = useCallback(
     (clientX: number, clientY: number) => {
       const canvas = canvasRef.current;
@@ -279,30 +333,18 @@ export default function ArmLab() {
       if (!canvas || !view) return;
       const rect = canvas.getBoundingClientRect();
       const w = screenToWorld(view, { x: clientX - rect.left, y: clientY - rect.top });
-      // 상태 업데이트 함수 안에서 다른 상태를 바꾸지 않도록, 현재 관절은 ref 에서 읽는다
-      const cur = qRef.current;
-      const r =
-        modeRef.current === "free"
-          ? inverseKinematicsPosition(ARM, w, cur)
-          : inverseKinematicsFixedOrientation(
-              ARM,
-              w,
-              modeRef.current === "down" ? PHI_DOWN : lockPhiRef.current,
-              cur,
-            );
+      lastTargetRef.current = w;
+      const { phi, opts } = preference();
       setTarget(w);
-      setStatus(r.ok ? { kind: "ok" } : { kind: r.reason });
-      if (r.ok) {
-        qRef.current = r.q;
-        setQ(r.q);
-      }
+      applyResult(mc.setTarget(w, phi, opts));
+      runLoop();
     },
-    [],
+    [mc, preference, applyResult, runLoop],
   );
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     draggingRef.current = true;
-    lockPhiRef.current = forwardKinematics(ARM, qRef.current).phi; // '각도 유지' 기준
+    lockPhiRef.current = forwardKinematics(ARM, mc.q).phi; // '각도 유지' 기준
     e.currentTarget.setPointerCapture(e.pointerId);
     moveTo(e.clientX, e.clientY);
   };
@@ -310,24 +352,32 @@ export default function ArmLab() {
     if (draggingRef.current) moveTo(e.clientX, e.clientY);
   };
   const onPointerUp = () => {
+    if (!draggingRef.current) return;
     draggingRef.current = false;
+    // 손을 떼면 '정렬': 드래그 중 기울었거나 손목이 감긴 자세를 가장 수직에 가까운 자세로 다시 잡는다
+    const t = lastTargetRef.current;
+    if (t && modeRef.current !== "free") applyResult(mc.settle(t, preference().phi));
+    runLoop();
   };
 
   const setJoint = (i: number, valueDeg: number) => {
-    setQ((cur) => {
-      const next = [...cur] as Joints;
-      next[i] = deg(valueDeg);
-      return next;
-    });
+    const next = [...mc.q] as Joints;
+    next[i] = deg(valueDeg);
+    mc.jump(next);
+    setQ(next);
+    setReconfiguring(false);
     setStatus({ kind: "ok" });
+    setTilt(0);
     setTarget(null);
   };
 
   const flipElbow = () => {
-    const r = inverseKinematics(ARM, pose, q[1] <= 0 ? "down" : "up");
+    const goalPose = forwardKinematics(ARM, mc.goal);
+    const r = inverseKinematics(ARM, goalPose, mc.goal[1] <= 0 ? "down" : "up");
     if (r.ok) {
-      setQ(r.q);
+      mc.moveTo(nearestEquivalent(ARM, r.q, mc.goal), goalPose.phi);
       setStatus({ kind: "ok" });
+      runLoop();
     } else {
       setStatus({ kind: r.reason });
     }
@@ -336,23 +386,23 @@ export default function ArmLab() {
   const changeMode = (next: GripMode) => {
     setMode(next);
     modeRef.current = next;
-    if (next !== "down") return;
-    // 수직 모드로 바꾸면 지금 위치에서 그리퍼를 바로 세운다
-    const r = inverseKinematicsFixedOrientation(ARM, pose, PHI_DOWN, q);
-    if (r.ok) {
-      qRef.current = r.q;
-      setQ(r.q);
-      setStatus({ kind: "ok" });
-    } else {
-      setStatus({ kind: r.reason });
+    if (next !== "down") {
+      setTilt(0);
+      return;
     }
+    // 수직 모드로 바꾸면 지금 위치에서 그리퍼를 세운다
+    const p = forwardKinematics(ARM, mc.goal);
+    applyResult(mc.settle({ x: p.x, y: p.y }, PHI_DOWN));
+    runLoop();
   };
 
   const reset = () => {
-    setQ(HOME);
+    mc.moveTo(HOME, PHI_DOWN);
     setStatus({ kind: "ok" });
+    setTilt(0);
     setTarget(null);
     trailRef.current = [];
+    runLoop();
   };
 
   const singular = m < SINGULARITY_THRESHOLD;
@@ -456,13 +506,20 @@ export default function ArmLab() {
             {status.kind === "joint_limit" && (
               <li className={styles.danger}>⛔ 관절 회전 범위를 넘어야 하는 위치예요</li>
             )}
+            {status.kind === "floor" && <li className={styles.danger}>⛔ 팔이 바닥에 닿아서 갈 수 없는 위치예요</li>}
+            {reconfiguring && <li className={styles.info}>🔄 자세 재구성 중 — 팔꿈치 방향을 바꾸는 중이에요</li>}
+            {status.kind === "ok" && tilt > TILT_NOTICE && (
+              <li className={styles.warn}>
+                ↘ 여기서는 {mode === "down" ? "수직으로" : "그 각도로"} 잡을 수 없어 {toDeg(tilt).toFixed(0)}° 기울였어요
+              </li>
+            )}
             {singular && <li className={styles.warn}>⚠️ 특이점 근처 — 팔이 거의 다 펴지거나 접혔어요</li>}
             {nearLimit.some(Boolean) && (
               <li className={styles.warn}>
                 ⚠️ 관절 한계 근처: {nearLimit.flatMap((v, i) => (v ? [JOINT_NAMES[i]] : [])).join(", ")}
               </li>
             )}
-            {status.kind === "ok" && !singular && !nearLimit.some(Boolean) && (
+            {status.kind === "ok" && !singular && !nearLimit.some(Boolean) && !reconfiguring && tilt <= TILT_NOTICE && (
               <li className={styles.ok}>✅ 정상</li>
             )}
           </ul>

@@ -194,3 +194,7 @@
   line-height: 1.5;
   color: var(--muted);
 }
+
+.info {
+  color: var(--accent);
+}

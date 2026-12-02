@@ -4,7 +4,9 @@ import {
   type Joints,
   DEFAULT_ARM,
   PHI_DOWN,
+  aboveFloor,
   clampToLimits,
+  nearestEquivalent,
   fixedOrientationWorkspace,
   inverseKinematicsFixedOrientation,
   deg,
@@ -22,6 +24,8 @@ import {
 } from "./kinematics";
 
 const ARM = DEFAULT_ARM;
+/** 바닥 검사 없는 팔 — 역기구학 '수학' 자체를 검사할 때 (바닥은 별도 테스트) */
+const MATH_ARM: ArmConfig = { ...DEFAULT_ARM, floorY: undefined };
 const [L1, L2, L3] = ARM.links;
 
 /** 재현 가능한 의사난수 (테스트가 매번 같은 값으로 돌게) */
@@ -105,13 +109,13 @@ describe("inverseKinematics", () => {
     let solved = 0;
     for (let n = 0; n < 500; n++) {
       const q = randomJoints(rand);
-      const pose = forwardKinematics(ARM, q);
+      const pose = forwardKinematics(MATH_ARM, q);
       const elbow = q[1] <= 0 ? "up" : "down";
-      const r = inverseKinematics(ARM, pose, elbow);
+      const r = inverseKinematics(MATH_ARM, pose, elbow);
       expect(r.ok, `q=${q.map((v) => v.toFixed(3))}`).toBe(true);
       if (r.ok) {
-        expectPoseClose(forwardKinematics(ARM, r.q), pose);
-        expect(withinLimits(ARM, r.q)).toBe(true);
+        expectPoseClose(forwardKinematics(MATH_ARM, r.q), pose);
+        expect(withinLimits(MATH_ARM, r.q)).toBe(true);
         solved++;
       }
     }
@@ -120,8 +124,8 @@ describe("inverseKinematics", () => {
 
   it("같은 목표에 팔꿈치 위/아래 두 해가 있고 둘 다 같은 끝점", () => {
     const target = { x: 0.3, y: 0.2, phi: 0 };
-    const up = inverseKinematics(ARM, target, "up");
-    const down = inverseKinematics(ARM, target, "down");
+    const up = inverseKinematics(MATH_ARM, target, "up");
+    const down = inverseKinematics(MATH_ARM, target, "down");
     expect(up.ok && down.ok).toBe(true);
     if (up.ok && down.ok) {
       expect(up.q[1]).toBeLessThan(0);
@@ -160,7 +164,7 @@ describe("inverseKinematics", () => {
 
   it("어깨 범위(-10°~190°) 경계 근처, 170° 이상 각도도 제한 안으로 표현된다", () => {
     const q: Joints = [deg(185), deg(-20), deg(10)];
-    const r = inverseKinematics(ARM, forwardKinematics(ARM, q), "up");
+    const r = inverseKinematics(MATH_ARM, forwardKinematics(MATH_ARM, q), "up");
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.q[0]).toBeCloseTo(q[0], 9);
   });
@@ -224,7 +228,7 @@ describe("inverseKinematicsPosition", () => {
 
 describe("관절 제한", () => {
   it("범위 밖 관절 번호를 알려준다", () => {
-    expect(violatedJoints(ARM, [deg(-30), 0, deg(130)])).toEqual([0, 2]);
+    expect(violatedJoints(ARM, [deg(-30), 0, deg(280)])).toEqual([0, 2]);
     expect(violatedJoints(ARM, [0, 0, 0])).toEqual([]);
   });
 
@@ -293,30 +297,27 @@ describe("inverseKinematicsFixedOrientation", () => {
 
   it("두 팔꿈치 해가 모두 가능하면 현재 자세에 가까운 쪽을 고른다 (그리퍼 수평)", () => {
     const target = { x: 0.3, y: 0.2 };
-    const up = inverseKinematics(ARM, { ...target, phi: 0 }, "up");
-    const down = inverseKinematics(ARM, { ...target, phi: 0 }, "down");
+    const up = inverseKinematics(MATH_ARM, { ...target, phi: 0 }, "up");
+    const down = inverseKinematics(MATH_ARM, { ...target, phi: 0 }, "down");
     expect(up.ok && down.ok).toBe(true);
     if (up.ok && down.ok) {
-      const fromUp = inverseKinematicsFixedOrientation(ARM, target, 0, up.q);
-      const fromDown = inverseKinematicsFixedOrientation(ARM, target, 0, down.q);
+      const fromUp = inverseKinematicsFixedOrientation(MATH_ARM, target, 0, up.q);
+      const fromDown = inverseKinematicsFixedOrientation(MATH_ARM, target, 0, down.q);
       expect(fromUp.ok && fromUp.q).toEqual(up.q);
       expect(fromDown.ok && fromDown.q).toEqual(down.q);
     }
   });
 
-  it("수직 집기는 팔꿈치 '위' 자세만 가능 — 아래 자세는 손목이 ±120° 를 넘는다", () => {
-    // 팔꿈치 아래로 수직 집기를 하려면 손목을 157~179° 꺾어야 해서 관절 제한에 걸림
-    for (const x of [0.2, 0.25, 0.3, 0.35]) {
-      const target = { x, y: 0.1 };
-      expect(inverseKinematics(ARM, { ...target, phi: PHI_DOWN }, "down")).toEqual({
-        ok: false,
-        reason: "joint_limit",
-      });
-      // 팔꿈치가 아래로 꺾인 자세에서 시작해도 가능한 해(팔꿈치 위)를 찾는다
-      const fromDownPose: Joints = [deg(-5), deg(100), deg(60)];
-      const r = inverseKinematicsFixedOrientation(ARM, target, PHI_DOWN, fromDownPose);
-      expect(r.ok).toBe(true);
-      if (r.ok) expect(r.q[1]).toBeLessThan(0);
+  it("손목 ±270° 덕분에 팔꿈치 '아래' 자세로도 수직 집기 가능 — 바닥에 걸리는 해는 거른다", () => {
+    // 왼쪽 낮은 곳: 팔꿈치 '위' 해는 어깨가 -171° 로 팔꿈치가 바닥 아래(-47mm) → floor,
+    // 팔꿈치 '아래' 해(134°/61°/75°)는 모든 관절이 바닥 위 → 가능
+    const target = { x: -0.45, y: 0.05 };
+    expect(inverseKinematics(ARM, { ...target, phi: PHI_DOWN }, "up")).toEqual({ ok: false, reason: "floor" });
+    const r = inverseKinematicsFixedOrientation(ARM, target, PHI_DOWN, [deg(90), deg(60), deg(60)]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.q[1]).toBeGreaterThan(0);
+      expect(aboveFloor(ARM, r.q)).toBe(true);
     }
   });
 
@@ -352,5 +353,46 @@ describe("inverseKinematicsFixedOrientation", () => {
     expect(ws.center.y).toBeCloseTo(-L3, 12);
     expect(ws.rMax).toBeCloseTo(L1 + L2, 12);
     expect(ws.rMin).toBeCloseTo(Math.abs(L1 - L2), 12);
+  });
+});
+
+// ── 바닥 / 각도 표현 ─────────────────────────────────
+
+describe("바닥 충돌", () => {
+  it("모든 관절이 바닥 위면 OK, 하나라도 아래면 실패", () => {
+    expect(aboveFloor(ARM, [deg(90), 0, 0])).toBe(true);
+    expect(aboveFloor(ARM, [0, 0, 0])).toBe(true); // 바닥에 딱 붙어 있는 것은 허용
+    expect(aboveFloor(ARM, [deg(-5), 0, 0])).toBe(false);
+    expect(aboveFloor(ARM, [deg(30), deg(-100), 0])).toBe(false); // 팔꿈치 이후가 아래로 꺾여 바닥 밑
+  });
+
+  it("역기구학은 바닥 아래로 가는 해를 floor 로 거른다", () => {
+    // 끝점은 바닥 위지만 팔꿈치가 바닥 밑으로 가야 하는 해
+    const r = inverseKinematics(ARM, { x: 0.3, y: 0.2, phi: 0 }, "down");
+    expect(r).toEqual({ ok: false, reason: "floor" });
+  });
+
+  it("바닥 높이를 지정하지 않으면 검사하지 않는다", () => {
+    expect(aboveFloor(MATH_ARM, [deg(-5), 0, 0])).toBe(true);
+  });
+});
+
+describe("nearestEquivalent (같은 방향의 다른 각도 표현)", () => {
+  it("손목처럼 범위가 360° 를 넘으면 기준에 가까운 표현을 고른다", () => {
+    const q: Joints = [deg(90), deg(-60), deg(100)];
+    const near = nearestEquivalent(ARM, q, [deg(90), deg(-60), deg(-250)]);
+    expect(near[2]).toBeCloseTo(deg(100 - 360), 12);
+  });
+
+  it("범위 밖 표현은 고르지 않는다", () => {
+    const q: Joints = [deg(90), deg(-60), deg(100)];
+    const near = nearestEquivalent(ARM, q, [deg(90), deg(-60), deg(500)]);
+    expect(near[2]).toBeCloseTo(deg(100), 12); // 460° 는 270° 를 넘어서 안 됨
+  });
+
+  it("표현만 바뀌고 실제 자세(FK)는 같다", () => {
+    const q: Joints = [deg(120), deg(40), deg(80)];
+    const near = nearestEquivalent(ARM, q, [deg(120), deg(40), deg(-300)]);
+    expectPoseClose(forwardKinematics(ARM, near), forwardKinematics(ARM, q));
   });
 });
