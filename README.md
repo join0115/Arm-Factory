@@ -9,6 +9,8 @@
 ![Vitest](https://img.shields.io/badge/tests-72%20passed-brightgreen?logo=vitest&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
+### 👉 [바로 체험하기 — arm-factory.vercel.app](https://arm-factory.vercel.app)
+
 <br>
 
 ## 📌 프로젝트 개요
@@ -143,12 +145,12 @@ npm run dev      # http://localhost:3000
 
 | 주 | 목표 | 상태 |
 |---|---|---|
-| 1 | 기구학 코어 + 로봇팔 랩 + CI | ✅ |
+| 1 | 기구학 코어 + 로봇팔 랩 + CI + Vercel 배포 | ✅ |
 | 2 | 궤적 계획(사다리꼴 속도) + 티칭 펜던트(포인트 저장·재생) | ⏳ |
 | 3 | 공장 라인: 컨베이어 → 비전 검사 → 로봇팔 분류 | |
 | 4 | 인형뽑기 크레인 + Supabase(로그인·인벤토리·랭킹) | |
 | 5 | 스마트팩토리 대시보드 (OEE·불량률 실시간) | |
-| 6 | 배포(Vercel)·데모 GIF·포트폴리오 연결 | |
+| 6 | 데모 GIF·포트폴리오 연결 (Vercel 배포는 1주차에 완료) | |
 
 <br>
 
@@ -160,4 +162,5 @@ npm run dev      # http://localhost:3000
 | Language | TypeScript |
 | Graphics | HTML Canvas 2D |
 | Test / CI | Vitest, GitHub Actions |
-| 예정 | Supabase, Vercel |
+| Deploy | Vercel |
+| 예정 | Supabase |
