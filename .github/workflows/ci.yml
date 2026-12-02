@@ -10,14 +10,14 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: 타입 검사
-        run: npx tsc --noEmit
+      - name: 타입 검사 (Next.js 라우트 타입 생성 후)
+        run: npm run typecheck
       - name: 코드 규칙 검사
         run: npm run lint
       - name: 테스트 (로봇 기구학·자세 전환)
