@@ -43,3 +43,5 @@ next-env.d.ts
 # 개인 확인용 스크린샷 (README용 이미지는 docs/ 에 따로)
 스크린샷*.png
 *.bak
+# 디버그용 임시 시뮬레이션
+tmp/
