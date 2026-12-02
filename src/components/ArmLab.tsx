@@ -1,0 +1,385 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Joints,
+  DEFAULT_ARM,
+  SINGULARITY_THRESHOLD,
+  deg,
+  forwardKinematics,
+  inverseKinematics,
+  inverseKinematicsPosition,
+  jointPositions,
+  manipulability,
+  maxReach,
+  toDeg,
+} from "@/lib/robotics/kinematics";
+import { type View, fitView, screenToWorld, worldToScreen } from "@/lib/robotics/view";
+import styles from "./ArmLab.module.css";
+
+const ARM = DEFAULT_ARM;
+const HOME: Joints = [deg(70), deg(-100), deg(-60)];
+const WORLD = { minX: -0.72, maxX: 0.72, minY: -0.08, maxY: 0.72 };
+const JOINT_NAMES = ["어깨 J1", "팔꿈치 J2", "손목 J3"];
+const TRAIL_MAX = 120;
+const GRAB_RADIUS_PX = 28;
+const NEAR_LIMIT = deg(3);
+
+type Status = { kind: "ok" } | { kind: "unreachable" } | { kind: "joint_limit" };
+
+function cssVar(el: Element, name: string) {
+  return getComputedStyle(el).getPropertyValue(name).trim();
+}
+
+export default function ArmLab() {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef<View | null>(null);
+  const trailRef = useRef<{ x: number; y: number }[]>([]);
+  const draggingRef = useRef(false);
+
+  const [q, setQ] = useState<Joints>(HOME);
+  const qRef = useRef<Joints>(HOME);
+  useEffect(() => {
+    qRef.current = q;
+  }, [q]);
+  const [status, setStatus] = useState<Status>({ kind: "ok" });
+  const [target, setTarget] = useState<{ x: number; y: number } | null>(null);
+  const [size, setSize] = useState({ w: 800, h: 480 });
+
+  const pose = forwardKinematics(ARM, q);
+  const m = manipulability(q);
+  const nearLimit = q.map(
+    (qi, i) => qi - ARM.limits[i][0] < NEAR_LIMIT || ARM.limits[i][1] - qi < NEAR_LIMIT,
+  );
+
+  // ── 캔버스 크기: 부모 폭에 맞춤 ──
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      setSize({ w, h: Math.round(Math.min(560, Math.max(320, w * 0.62))) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // ── 끝점 자취 ──
+  useEffect(() => {
+    const trail = trailRef.current;
+    trail.push({ x: pose.x, y: pose.y });
+    if (trail.length > TRAIL_MAX) trail.shift();
+  }, [pose.x, pose.y]);
+
+  // ── 그리기 ──
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size.w * dpr;
+    canvas.height = size.h * dpr;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const view = fitView(size.w, size.h, WORLD);
+    viewRef.current = view;
+    const S = (p: { x: number; y: number }) => worldToScreen(view, p);
+    const c = {
+      bg: cssVar(canvas, "--canvas-bg"),
+      grid: cssVar(canvas, "--canvas-grid"),
+      text: cssVar(canvas, "--muted"),
+      reach: cssVar(canvas, "--reach"),
+      link: [cssVar(canvas, "--link-1"), cssVar(canvas, "--link-2"), cssVar(canvas, "--link-3")],
+      joint: cssVar(canvas, "--joint"),
+      trail: cssVar(canvas, "--trail"),
+      warn: cssVar(canvas, "--warn"),
+      danger: cssVar(canvas, "--danger"),
+    };
+
+    ctx.fillStyle = c.bg;
+    ctx.fillRect(0, 0, size.w, size.h);
+
+    // 격자 (5cm)
+    ctx.strokeStyle = c.grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = -0.7; x <= 0.7001; x += 0.05) {
+      const a = S({ x, y: WORLD.minY });
+      const b = S({ x, y: WORLD.maxY });
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    for (let y = 0; y <= 0.7001; y += 0.05) {
+      const a = S({ x: WORLD.minX, y });
+      const b = S({ x: WORLD.maxX, y });
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
+
+    // 작업 공간 (최대 도달 거리)
+    const o = S(ARM.base);
+    const R = maxReach(ARM) * view.scale;
+    ctx.fillStyle = c.reach;
+    ctx.globalAlpha = 0.08;
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, R, Math.PI, 2 * Math.PI);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = c.reach;
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, R, Math.PI, 2 * Math.PI);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = c.text;
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.fillText(`최대 도달 ${Math.round(maxReach(ARM) * 1000)}mm`, o.x + R * 0.72, o.y - R * 0.72);
+
+    // 바닥
+    const f1 = S({ x: WORLD.minX, y: 0 });
+    const f2 = S({ x: WORLD.maxX, y: 0 });
+    ctx.strokeStyle = c.text;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(f1.x, f1.y);
+    ctx.lineTo(f2.x, f2.y);
+    ctx.stroke();
+
+    // 끝점 자취
+    const trail = trailRef.current;
+    if (trail.length > 1) {
+      ctx.strokeStyle = c.trail;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      trail.forEach((p, i) => {
+        const s = S(p);
+        if (i === 0) ctx.moveTo(s.x, s.y);
+        else ctx.lineTo(s.x, s.y);
+      });
+      ctx.stroke();
+    }
+
+    // 목표 (닿지 않을 때 빨간 점선)
+    if (target && status.kind !== "ok") {
+      const t = S(target);
+      const end = S(pose);
+      ctx.strokeStyle = c.danger;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(end.x, end.y);
+      ctx.lineTo(t.x, t.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 7, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+
+    // 받침대
+    ctx.fillStyle = c.joint;
+    ctx.fillRect(o.x - 26, o.y - 4, 52, 12);
+
+    // 링크 + 관절
+    const pts = jointPositions(ARM, q).map(S);
+    const widths = [16, 12, 8];
+    for (let i = 0; i < 3; i++) {
+      ctx.strokeStyle = nearLimit[i] ? c.warn : c.link[i];
+      ctx.lineWidth = widths[i];
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(pts[i].x, pts[i].y);
+      ctx.lineTo(pts[i + 1].x, pts[i + 1].y);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = c.bg;
+      ctx.strokeStyle = c.joint;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(pts[i].x, pts[i].y, [11, 9, 7][i], 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 그리퍼 (끝점 방향 phi 기준 두 손가락)
+    const end = pts[3];
+    const phi = pose.phi;
+    const ux = Math.cos(phi), uy = -Math.sin(phi); // 화면 좌표의 진행 방향
+    const nx = -uy, ny = ux;
+    ctx.strokeStyle = c.joint;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (const side of [1, -1]) {
+      const bx = end.x + nx * 10 * side, by = end.y + ny * 10 * side;
+      ctx.moveTo(end.x, end.y);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx + ux * 14, by + uy * 14);
+    }
+    ctx.stroke();
+
+    // 드래그 손잡이
+    ctx.strokeStyle = c.reach;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, GRAB_RADIUS_PX - 6, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }, [q, size, target, status.kind, pose, nearLimit]);
+
+  // ── 마우스/터치로 끝점 끌기 (역기구학) ──
+  const moveTo = useCallback(
+    (clientX: number, clientY: number) => {
+      const canvas = canvasRef.current;
+      const view = viewRef.current;
+      if (!canvas || !view) return;
+      const rect = canvas.getBoundingClientRect();
+      const w = screenToWorld(view, { x: clientX - rect.left, y: clientY - rect.top });
+      // 상태 업데이트 함수 안에서 다른 상태를 바꾸지 않도록, 현재 관절은 ref 에서 읽는다
+      const r = inverseKinematicsPosition(ARM, w, qRef.current);
+      setTarget(w);
+      setStatus(r.ok ? { kind: "ok" } : { kind: r.reason });
+      if (r.ok) {
+        qRef.current = r.q;
+        setQ(r.q);
+      }
+    },
+    [],
+  );
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    draggingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    moveTo(e.clientX, e.clientY);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (draggingRef.current) moveTo(e.clientX, e.clientY);
+  };
+  const onPointerUp = () => {
+    draggingRef.current = false;
+  };
+
+  const setJoint = (i: number, valueDeg: number) => {
+    setQ((cur) => {
+      const next = [...cur] as Joints;
+      next[i] = deg(valueDeg);
+      return next;
+    });
+    setStatus({ kind: "ok" });
+    setTarget(null);
+  };
+
+  const flipElbow = () => {
+    const r = inverseKinematics(ARM, pose, q[1] <= 0 ? "down" : "up");
+    if (r.ok) {
+      setQ(r.q);
+      setStatus({ kind: "ok" });
+    } else {
+      setStatus({ kind: r.reason });
+    }
+  };
+
+  const reset = () => {
+    setQ(HOME);
+    setStatus({ kind: "ok" });
+    setTarget(null);
+    trailRef.current = [];
+  };
+
+  const singular = m < SINGULARITY_THRESHOLD;
+
+  return (
+    <section className={styles.lab}>
+      <div ref={wrapRef} className={styles.canvasWrap}>
+        <canvas
+          ref={canvasRef}
+          className={styles.canvas}
+          style={{ width: size.w, height: size.h }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          aria-label="로봇팔 작업 공간. 드래그하면 끝점이 따라옵니다."
+        />
+        <p className={styles.hint}>캔버스를 클릭하거나 드래그하면 그리퍼가 그 위치로 갑니다 (역기구학)</p>
+      </div>
+
+      <div className={styles.panel}>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>관절 조그 (순기구학)</h2>
+          {q.map((qi, i) => (
+            <label key={i} className={styles.slider}>
+              <span className={styles.sliderHead}>
+                <span>{JOINT_NAMES[i]}</span>
+                <span className={nearLimit[i] ? styles.warnText : styles.value}>
+                  {toDeg(qi).toFixed(1)}°
+                </span>
+              </span>
+              <input
+                type="range"
+                min={toDeg(ARM.limits[i][0])}
+                max={toDeg(ARM.limits[i][1])}
+                step={0.5}
+                value={toDeg(qi)}
+                onChange={(e) => setJoint(i, Number(e.target.value))}
+              />
+              <span className={styles.range}>
+                {toDeg(ARM.limits[i][0]).toFixed(0)}° ~ {toDeg(ARM.limits[i][1]).toFixed(0)}°
+              </span>
+            </label>
+          ))}
+          <div className={styles.buttons}>
+            <button onClick={flipElbow}>팔꿈치 반전</button>
+            <button onClick={reset}>홈 자세</button>
+          </div>
+        </div>
+
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>끝점 자세</h2>
+          <dl className={styles.stats}>
+            <dt>X</dt>
+            <dd>{(pose.x * 1000).toFixed(1)} mm</dd>
+            <dt>Y</dt>
+            <dd>{(pose.y * 1000).toFixed(1)} mm</dd>
+            <dt>방향 φ</dt>
+            <dd>{toDeg(pose.phi).toFixed(1)}°</dd>
+          </dl>
+          <div className={styles.meter}>
+            <span className={styles.sliderHead}>
+              <span>조작성 (특이점과의 거리)</span>
+              <span className={singular ? styles.warnText : styles.value}>{m.toFixed(2)}</span>
+            </span>
+            <div className={styles.bar}>
+              <div
+                className={singular ? styles.barFillWarn : styles.barFill}
+                style={{ width: `${Math.round(m * 100)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className={styles.card} aria-live="polite">
+          <h2 className={styles.cardTitle}>상태</h2>
+          <ul className={styles.status}>
+            {status.kind === "unreachable" && <li className={styles.danger}>⛔ 닿을 수 없는 위치예요</li>}
+            {status.kind === "joint_limit" && (
+              <li className={styles.danger}>⛔ 관절 회전 범위를 넘어야 하는 위치예요</li>
+            )}
+            {singular && <li className={styles.warn}>⚠️ 특이점 근처 — 팔이 거의 다 펴지거나 접혔어요</li>}
+            {nearLimit.some(Boolean) && (
+              <li className={styles.warn}>
+                ⚠️ 관절 한계 근처: {nearLimit.flatMap((v, i) => (v ? [JOINT_NAMES[i]] : [])).join(", ")}
+              </li>
+            )}
+            {status.kind === "ok" && !singular && !nearLimit.some(Boolean) && (
+              <li className={styles.ok}>✅ 정상</li>
+            )}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
