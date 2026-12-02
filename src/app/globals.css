@@ -5,6 +5,7 @@
   --border: #e2e5ea;
   --muted: #5f6672;
   --accent: #2563eb;
+  --on-accent: #ffffff;
   --ok: #15803d;
   --warn: #c2410c;
   --danger: #dc2626;
@@ -28,6 +29,7 @@
     --border: #262d38;
     --muted: #98a1ae;
     --accent: #60a5fa;
+    --on-accent: #0b1220;
     --ok: #4ade80;
     --warn: #fb923c;
     --danger: #f87171;

@@ -3,7 +3,10 @@ import {
   type ArmConfig,
   type Joints,
   DEFAULT_ARM,
+  PHI_DOWN,
   clampToLimits,
+  fixedOrientationWorkspace,
+  inverseKinematicsFixedOrientation,
   deg,
   forwardKinematics,
   inverseKinematics,
@@ -253,3 +256,101 @@ describe("특이점", () => {
   });
 });
 
+
+// ── 그리퍼 방향 고정 (수직 집기) ─────────────────────
+
+describe("inverseKinematicsFixedOrientation", () => {
+  const home: Joints = [deg(70), deg(-100), deg(-60)];
+
+  it("수직 아래 방향으로 목표 위치에 정확히 도달한다", () => {
+    const target = { x: 0.35, y: 0.1 };
+    const r = inverseKinematicsFixedOrientation(ARM, target, PHI_DOWN, home);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      const p = forwardKinematics(ARM, r.q);
+      expect(p.x).toBeCloseTo(target.x, 9);
+      expect(p.y).toBeCloseTo(target.y, 9);
+      expect(normalizeAngle(p.phi - PHI_DOWN)).toBeCloseTo(0, 9);
+      // 손목이 끝점 바로 위 (L3 만큼)에 있어야 수직
+      const wrist = jointPositions(ARM, r.q)[2];
+      expect(wrist.x).toBeCloseTo(target.x, 9);
+      expect(wrist.y).toBeCloseTo(target.y + L3, 9);
+    }
+  });
+
+  it("수직을 유지한 채 좌우로 끌어도 방향이 계속 -90° 이고 팔이 튀지 않는다", () => {
+    let q = home;
+    for (let i = 0; i <= 60; i++) {
+      const target = { x: 0.15 + 0.005 * i, y: 0.08 };
+      const r = inverseKinematicsFixedOrientation(ARM, target, PHI_DOWN, q);
+      expect(r.ok, `x=${target.x}`).toBe(true);
+      if (!r.ok) return;
+      expect(normalizeAngle(forwardKinematics(ARM, r.q).phi - PHI_DOWN)).toBeCloseTo(0, 9);
+      if (i > 0) expect(jointDistance(r.q, q)).toBeLessThan(deg(10));
+      q = r.q;
+    }
+  });
+
+  it("두 팔꿈치 해가 모두 가능하면 현재 자세에 가까운 쪽을 고른다 (그리퍼 수평)", () => {
+    const target = { x: 0.3, y: 0.2 };
+    const up = inverseKinematics(ARM, { ...target, phi: 0 }, "up");
+    const down = inverseKinematics(ARM, { ...target, phi: 0 }, "down");
+    expect(up.ok && down.ok).toBe(true);
+    if (up.ok && down.ok) {
+      const fromUp = inverseKinematicsFixedOrientation(ARM, target, 0, up.q);
+      const fromDown = inverseKinematicsFixedOrientation(ARM, target, 0, down.q);
+      expect(fromUp.ok && fromUp.q).toEqual(up.q);
+      expect(fromDown.ok && fromDown.q).toEqual(down.q);
+    }
+  });
+
+  it("수직 집기는 팔꿈치 '위' 자세만 가능 — 아래 자세는 손목이 ±120° 를 넘는다", () => {
+    // 팔꿈치 아래로 수직 집기를 하려면 손목을 157~179° 꺾어야 해서 관절 제한에 걸림
+    for (const x of [0.2, 0.25, 0.3, 0.35]) {
+      const target = { x, y: 0.1 };
+      expect(inverseKinematics(ARM, { ...target, phi: PHI_DOWN }, "down")).toEqual({
+        ok: false,
+        reason: "joint_limit",
+      });
+      // 팔꿈치가 아래로 꺾인 자세에서 시작해도 가능한 해(팔꿈치 위)를 찾는다
+      const fromDownPose: Joints = [deg(-5), deg(100), deg(60)];
+      const r = inverseKinematicsFixedOrientation(ARM, target, PHI_DOWN, fromDownPose);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.q[1]).toBeLessThan(0);
+    }
+  });
+
+  it("최대 도달 거리 안이라도 수직으로는 닿지 않는 곳은 실패", () => {
+    // 바닥 근처 먼 곳: 끝점까지 0.6m (< 0.65m) 이지만 손목은 (0.6, 0.1) → 0.608m > L1+L2(0.55m)
+    const target = { x: 0.6, y: 0.0 };
+    expect(Math.hypot(target.x, target.y)).toBeLessThan(maxReach(ARM));
+    expect(inverseKinematicsFixedOrientation(ARM, target, PHI_DOWN, home).ok).toBe(false);
+    // 방향이 자유라면 닿는다
+    expect(inverseKinematicsPosition(ARM, target, home).ok).toBe(true);
+  });
+
+  it("작업 공간 계산과 IK 결과가 일치한다 (무작위 300점)", () => {
+    const ws = fixedOrientationWorkspace(ARM, PHI_DOWN);
+    const rand = rng(99);
+    let inside = 0;
+    for (let n = 0; n < 300; n++) {
+      const t = { x: -0.7 + 1.4 * rand(), y: -0.1 + 0.8 * rand() };
+      const d = Math.hypot(t.x - ws.center.x, t.y - ws.center.y);
+      const r = inverseKinematicsFixedOrientation(ARM, t, PHI_DOWN, home);
+      if (d > ws.rMax + 1e-6 || d < ws.rMin - 1e-6) {
+        expect(r.ok).toBe(false); // 영역 밖이면 절대 풀리지 않음
+      } else if (r.ok) {
+        inside++;
+      }
+    }
+    expect(inside).toBeGreaterThan(0);
+  });
+
+  it("수직 집기 작업 공간의 중심은 base 에서 L3 만큼 아래", () => {
+    const ws = fixedOrientationWorkspace(ARM, PHI_DOWN);
+    expect(ws.center.x).toBeCloseTo(0, 12);
+    expect(ws.center.y).toBeCloseTo(-L3, 12);
+    expect(ws.rMax).toBeCloseTo(L1 + L2, 12);
+    expect(ws.rMin).toBeCloseTo(Math.abs(L1 - L2), 12);
+  });
+});

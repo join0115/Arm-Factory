@@ -4,10 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type Joints,
   DEFAULT_ARM,
+  PHI_DOWN,
   SINGULARITY_THRESHOLD,
   deg,
+  fixedOrientationWorkspace,
   forwardKinematics,
   inverseKinematics,
+  inverseKinematicsFixedOrientation,
   inverseKinematicsPosition,
   jointPositions,
   manipulability,
@@ -27,6 +30,15 @@ const NEAR_LIMIT = deg(3);
 
 type Status = { kind: "ok" } | { kind: "unreachable" } | { kind: "joint_limit" };
 
+/** 드래그할 때 그리퍼 방향을 어떻게 할지 */
+type GripMode = "down" | "lock" | "free";
+const GRIP_MODES: { id: GripMode; label: string; desc: string }[] = [
+  { id: "down", label: "⬇ 수직 잡기", desc: "그리퍼가 항상 바로 아래(-90°)를 향해요. 위에서 물건을 집을 때." },
+  { id: "lock", label: "🔒 각도 유지", desc: "드래그를 시작할 때의 그리퍼 방향을 그대로 유지해요." },
+  { id: "free", label: "↔ 자유", desc: "위치만 맞추고 방향은 관절이 가장 적게 움직이는 쪽으로." },
+];
+const WS_DOWN = fixedOrientationWorkspace(ARM, PHI_DOWN);
+
 function cssVar(el: Element, name: string) {
   return getComputedStyle(el).getPropertyValue(name).trim();
 }
@@ -39,6 +51,9 @@ export default function ArmLab() {
   const draggingRef = useRef(false);
 
   const [q, setQ] = useState<Joints>(HOME);
+  const [mode, setMode] = useState<GripMode>("down");
+  const modeRef = useRef<GripMode>("down");
+  const lockPhiRef = useRef(PHI_DOWN);
   const qRef = useRef<Joints>(HOME);
   useEffect(() => {
     qRef.current = q;
@@ -96,6 +111,7 @@ export default function ArmLab() {
       trail: cssVar(canvas, "--trail"),
       warn: cssVar(canvas, "--warn"),
       danger: cssVar(canvas, "--danger"),
+      ok: cssVar(canvas, "--ok"),
     };
 
     ctx.fillStyle = c.bg;
@@ -147,6 +163,31 @@ export default function ArmLab() {
     ctx.moveTo(f1.x, f1.y);
     ctx.lineTo(f2.x, f2.y);
     ctx.stroke();
+
+    // 수직 잡기 가능 범위 (그리퍼 방향을 -90° 로 고정했을 때 끝점이 갈 수 있는 고리 영역)
+    if (mode === "down") {
+      const wc = S(WS_DOWN.center);
+      ctx.save();
+      // 바닥 위쪽만 표시
+      ctx.beginPath();
+      ctx.rect(0, 0, size.w, f1.y);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.arc(wc.x, wc.y, WS_DOWN.rMax * view.scale, 0, 2 * Math.PI);
+      ctx.arc(wc.x, wc.y, WS_DOWN.rMin * view.scale, 0, 2 * Math.PI, true);
+      ctx.fillStyle = c.ok;
+      ctx.globalAlpha = 0.1;
+      ctx.fill("evenodd");
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = c.ok;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([2, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      ctx.fillStyle = c.ok;
+      ctx.fillText("수직 잡기 가능 범위", wc.x - WS_DOWN.rMax * view.scale + 8, f1.y - 8);
+    }
 
     // 끝점 자취
     const trail = trailRef.current;
@@ -228,7 +269,7 @@ export default function ArmLab() {
     ctx.arc(end.x, end.y, GRAB_RADIUS_PX - 6, 0, 2 * Math.PI);
     ctx.stroke();
     ctx.setLineDash([]);
-  }, [q, size, target, status.kind, pose, nearLimit]);
+  }, [q, size, target, status.kind, pose, nearLimit, mode]);
 
   // ── 마우스/터치로 끝점 끌기 (역기구학) ──
   const moveTo = useCallback(
@@ -239,7 +280,16 @@ export default function ArmLab() {
       const rect = canvas.getBoundingClientRect();
       const w = screenToWorld(view, { x: clientX - rect.left, y: clientY - rect.top });
       // 상태 업데이트 함수 안에서 다른 상태를 바꾸지 않도록, 현재 관절은 ref 에서 읽는다
-      const r = inverseKinematicsPosition(ARM, w, qRef.current);
+      const cur = qRef.current;
+      const r =
+        modeRef.current === "free"
+          ? inverseKinematicsPosition(ARM, w, cur)
+          : inverseKinematicsFixedOrientation(
+              ARM,
+              w,
+              modeRef.current === "down" ? PHI_DOWN : lockPhiRef.current,
+              cur,
+            );
       setTarget(w);
       setStatus(r.ok ? { kind: "ok" } : { kind: r.reason });
       if (r.ok) {
@@ -252,6 +302,7 @@ export default function ArmLab() {
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     draggingRef.current = true;
+    lockPhiRef.current = forwardKinematics(ARM, qRef.current).phi; // '각도 유지' 기준
     e.currentTarget.setPointerCapture(e.pointerId);
     moveTo(e.clientX, e.clientY);
   };
@@ -275,6 +326,21 @@ export default function ArmLab() {
   const flipElbow = () => {
     const r = inverseKinematics(ARM, pose, q[1] <= 0 ? "down" : "up");
     if (r.ok) {
+      setQ(r.q);
+      setStatus({ kind: "ok" });
+    } else {
+      setStatus({ kind: r.reason });
+    }
+  };
+
+  const changeMode = (next: GripMode) => {
+    setMode(next);
+    modeRef.current = next;
+    if (next !== "down") return;
+    // 수직 모드로 바꾸면 지금 위치에서 그리퍼를 바로 세운다
+    const r = inverseKinematicsFixedOrientation(ARM, pose, PHI_DOWN, q);
+    if (r.ok) {
+      qRef.current = r.q;
       setQ(r.q);
       setStatus({ kind: "ok" });
     } else {
@@ -308,6 +374,24 @@ export default function ArmLab() {
       </div>
 
       <div className={styles.panel}>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>그리퍼 방향 (드래그할 때)</h2>
+          <div className={styles.segmented} role="radiogroup" aria-label="그리퍼 방향 모드">
+            {GRIP_MODES.map((gm) => (
+              <button
+                key={gm.id}
+                role="radio"
+                aria-checked={mode === gm.id}
+                className={mode === gm.id ? styles.segActive : styles.seg}
+                onClick={() => changeMode(gm.id)}
+              >
+                {gm.label}
+              </button>
+            ))}
+          </div>
+          <p className={styles.modeDesc}>{GRIP_MODES.find((gm) => gm.id === mode)?.desc}</p>
+        </div>
+
         <div className={styles.card}>
           <h2 className={styles.cardTitle}>관절 조그 (순기구학)</h2>
           {q.map((qi, i) => (
@@ -364,7 +448,11 @@ export default function ArmLab() {
         <div className={styles.card} aria-live="polite">
           <h2 className={styles.cardTitle}>상태</h2>
           <ul className={styles.status}>
-            {status.kind === "unreachable" && <li className={styles.danger}>⛔ 닿을 수 없는 위치예요</li>}
+            {status.kind === "unreachable" && (
+              <li className={styles.danger}>
+                {mode === "free" ? "⛔ 닿을 수 없는 위치예요" : "⛔ 이 그리퍼 방향으로는 닿을 수 없는 위치예요"}
+              </li>
+            )}
             {status.kind === "joint_limit" && (
               <li className={styles.danger}>⛔ 관절 회전 범위를 넘어야 하는 위치예요</li>
             )}

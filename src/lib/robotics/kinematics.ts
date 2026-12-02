@@ -170,6 +170,45 @@ export function inverseKinematicsPosition(
   return { ok: false, reason: sawLimit ? "joint_limit" : "unreachable" };
 }
 
+/**
+ * 그리퍼 방향을 고정한 역기구학 (위에서 수직으로 집기 등)
+ * 위치와 방향(phi)을 모두 지정하므로 해는 팔꿈치 위/아래 두 개뿐 —
+ * 그중 관절 제한 안에 있으면서 현재 관절과 가까운 쪽을 고른다.
+ */
+export function inverseKinematicsFixedOrientation(
+  arm: ArmConfig,
+  target: Vec2,
+  phi: number,
+  current: Joints,
+): IKResult {
+  const up = inverseKinematics(arm, { ...target, phi }, "up");
+  const down = inverseKinematics(arm, { ...target, phi }, "down");
+  const candidates = [up, down].filter((r): r is { ok: true; q: Joints } => r.ok);
+  if (candidates.length === 0) {
+    const limited = up.ok === false && up.reason === "joint_limit";
+    const limitedDown = down.ok === false && down.reason === "joint_limit";
+    return { ok: false, reason: limited || limitedDown ? "joint_limit" : "unreachable" };
+  }
+  candidates.sort((a, b) => jointDistance(a.q, current) - jointDistance(b.q, current));
+  return candidates[0];
+}
+
+/** 위에서 수직으로 집는 방향 (그리퍼가 -y 를 향함) */
+export const PHI_DOWN = -Math.PI / 2;
+
+/**
+ * 그리퍼 방향을 phi 로 고정했을 때 끝점이 닿을 수 있는 영역 = 손목이 닿는 고리 영역을
+ * L3·(cos phi, sin phi) 만큼 평행이동한 것. (관절 제한은 별도로 확인)
+ */
+export function fixedOrientationWorkspace(arm: ArmConfig, phi: number) {
+  const [L1, L2, L3] = arm.links;
+  return {
+    center: { x: arm.base.x + L3 * Math.cos(phi), y: arm.base.y + L3 * Math.sin(phi) },
+    rMin: Math.abs(L1 - L2),
+    rMax: L1 + L2,
+  };
+}
+
 // ── 작업 공간 / 특이점 ───────────────────────────────
 
 /** 끝점이 닿을 수 있는 최대 거리 (모든 링크를 일직선으로 폈을 때) */
