@@ -296,6 +296,83 @@ export function inverseKinematicsPreferOrientation(
   return { ok: false, reason: blocked };
 }
 
+/**
+ * 연속 추종 역기구학 — 드래그용 ("수직 우선, 단 끊기지 않게")
+ *
+ * 마우스를 따라 즉시 움직이되, 지금 자세에서 **조금만** 움직여서 갈 수 있는 해만 고른다.
+ * 그중 선호 방향(수직)에 가장 가까운 해를 선택한다.
+ *  - 수직이 가능하고 가까우면 → 정확히 수직 (예전과 같은 동작)
+ *  - 수직이 불가능하거나 팔꿈치를 뒤집어야 하는 곳(반대편으로 넘어갈 때) → 연속을 유지하며 살짝 기울임
+ *  - 다시 수직이 가능해지면 → 드래그할 때마다 조금씩 수직으로 돌아옴
+ * 한 번에 갈 수 있는 해가 없으면(닿지 않는 곳) 움직이지 않는다.
+ */
+export function inverseKinematicsContinuous(
+  arm: ArmConfig,
+  target: Vec2,
+  preferredPhi: number,
+  current: Joints,
+  { stepDeg = 1, jumpLimits = [deg(12), deg(30), deg(60)] }: { stepDeg?: number; jumpLimits?: number[] } = {},
+): PreferResult {
+  const candidates: { q: Joints; tilt: number; dist: number }[] = [];
+  let blocked: FailReason = "unreachable";
+
+  for (let k = 0; k <= 180 / stepDeg; k++) {
+    const tilt = deg(k * stepDeg);
+    for (const sign of k === 0 || k * stepDeg === 180 ? [1] : [1, -1]) {
+      for (const elbow of ["up", "down"] as const) {
+        const r = inverseKinematics(arm, { ...target, phi: preferredPhi + sign * tilt }, elbow);
+        if (!r.ok) {
+          blocked = moreSpecific(blocked, r.reason);
+          continue;
+        }
+        const q = nearestEquivalent(arm, r.q, current);
+        candidates.push({ q, tilt, dist: jointDistance(q, current) });
+      }
+    }
+  }
+
+  // 가까운 해부터 단계적으로 허용 (마우스를 빨리 움직여도 따라오되, 팔이 뒤집히는 큰 점프는 금지)
+  for (const limit of jumpLimits) {
+    const near = candidates.filter((c) => c.dist <= limit);
+    if (near.length === 0) continue;
+    near.sort((a, b) => a.tilt - b.tilt || a.dist - b.dist);
+    return { ok: true, q: near[0].q, tilt: near[0].tilt };
+  }
+  return { ok: false, reason: candidates.length > 0 ? "unreachable" : blocked };
+}
+
+export type DragPlan =
+  | { kind: "track"; q: Joints; tilt: number } // 바로 따라감 (작은 이동)
+  | { kind: "transition"; q: Joints; tilt: number } // 자세 전환 필요 (짧은 애니메이션)
+  | { kind: "fail"; reason: FailReason };
+
+/**
+ * 드래그 한 번에 대한 결정 — "평소엔 즉시 추종, 막다른 길에서만 자세 전환"
+ *  1) 지금 자세에서 조금만 움직여 갈 수 있는 해 중 가장 수직인 해 (inverseKinematicsContinuous)
+ *  2) 그런 해가 없거나(막다른 길), 많이 기울어야 하는데(> tiltLimit) 훨씬 수직인 다른 자세가 있으면
+ *     → 그 자세로 '전환' (팔꿈치 뒤집기 등, 화면에서 짧게 애니메이션)
+ */
+export function planDrag(
+  arm: ArmConfig,
+  target: Vec2,
+  preferredPhi: number,
+  current: Joints,
+  { tiltLimit = deg(30), betterBy = deg(20) } = {},
+): DragPlan {
+  const cont = inverseKinematicsContinuous(arm, target, preferredPhi, current);
+  const best = inverseKinematicsPreferOrientation(arm, target, preferredPhi, current, {
+    tiltWeight: 1,
+    proximityWeight: 0.01, // 방향이 우선, 같으면 가까운 쪽
+    flipPenalty: 0,
+  });
+  if (cont.ok) {
+    const shouldSwitch = best.ok && cont.tilt > tiltLimit && best.tilt < cont.tilt - betterBy;
+    if (!shouldSwitch) return { kind: "track", q: cont.q, tilt: cont.tilt };
+  }
+  if (best.ok) return { kind: "transition", q: best.q, tilt: best.tilt };
+  return { kind: "fail", reason: cont.ok ? "unreachable" : cont.reason };
+}
+
 /** 위에서 수직으로 집는 방향 (그리퍼가 -y 를 향함) */
 export const PHI_DOWN = -Math.PI / 2;
 
