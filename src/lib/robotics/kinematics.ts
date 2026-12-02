@@ -1,0 +1,193 @@
+/**
+ * 3관절 평면 로봇팔 (3R planar arm) 기구학
+ *
+ * 좌표계: 로봇 기준 월드 좌표 (단위 m, x 오른쪽, y 위쪽). 화면 변환은 UI 쪽에서 한다.
+ * 관절 각도 q = [q1 어깨, q2 팔꿈치, q3 손목] (rad), 각 관절은 이전 링크 기준 상대각.
+ * 끝점 자세 phi = q1 + q2 + q3 (그리퍼가 바라보는 방향).
+ */
+
+export type Vec2 = { x: number; y: number };
+export type Pose = Vec2 & { phi: number };
+export type Joints = [number, number, number];
+export type Limit = [min: number, max: number];
+
+export interface ArmConfig {
+  base: Vec2;
+  links: [number, number, number]; // 링크 길이 L1, L2, L3 (m)
+  limits: [Limit, Limit, Limit]; // 관절 회전 범위 (rad)
+}
+
+const DEG = Math.PI / 180;
+export const deg = (d: number) => d * DEG;
+export const toDeg = (r: number) => r / DEG;
+
+export const DEFAULT_ARM: ArmConfig = {
+  base: { x: 0, y: 0 },
+  links: [0.3, 0.25, 0.1],
+  limits: [
+    [deg(-10), deg(190)], // 어깨: 바닥 아래로는 거의 못 내려감
+    [deg(-150), deg(150)], // 팔꿈치
+    [deg(-120), deg(120)], // 손목
+  ],
+};
+
+/** 각도를 (-pi, pi] 로 정규화 */
+export function normalizeAngle(a: number): number {
+  let r = a % (2 * Math.PI);
+  if (r <= -Math.PI) r += 2 * Math.PI;
+  if (r > Math.PI) r -= 2 * Math.PI;
+  return r;
+}
+
+// ── 순기구학 ─────────────────────────────────────────
+
+/** 관절 각도 → 각 관절 위치 [base, 팔꿈치, 손목, 끝점] (그리기용) */
+export function jointPositions(arm: ArmConfig, q: Joints): Vec2[] {
+  const pts: Vec2[] = [{ ...arm.base }];
+  let angle = 0;
+  let { x, y } = arm.base;
+  for (let i = 0; i < 3; i++) {
+    angle += q[i];
+    x += arm.links[i] * Math.cos(angle);
+    y += arm.links[i] * Math.sin(angle);
+    pts.push({ x, y });
+  }
+  return pts;
+}
+
+/** 순기구학: 관절 각도 → 끝점 자세 */
+export function forwardKinematics(arm: ArmConfig, q: Joints): Pose {
+  const end = jointPositions(arm, q)[3];
+  return { x: end.x, y: end.y, phi: normalizeAngle(q[0] + q[1] + q[2]) };
+}
+
+// ── 관절 제한 ────────────────────────────────────────
+
+export function withinLimits(arm: ArmConfig, q: Joints, eps = 1e-9): boolean {
+  return q.every((qi, i) => qi >= arm.limits[i][0] - eps && qi <= arm.limits[i][1] + eps);
+}
+
+/** 제한을 넘은 관절 번호 목록 (0부터) */
+export function violatedJoints(arm: ArmConfig, q: Joints): number[] {
+  return q.flatMap((qi, i) => (qi < arm.limits[i][0] || qi > arm.limits[i][1] ? [i] : []));
+}
+
+export function clampToLimits(arm: ArmConfig, q: Joints): Joints {
+  return q.map((qi, i) => Math.min(arm.limits[i][1], Math.max(arm.limits[i][0], qi))) as Joints;
+}
+
+/**
+ * 관절 각도를 2pi 차이 나는 값 중 제한 범위 안에 들어가는 쪽으로 옮긴다.
+ * (IK 는 (-pi, pi] 로 답을 주지만 어깨 범위는 190° 까지라 같은 자세가 범위 밖처럼 보일 수 있음)
+ */
+function wrapIntoLimits(arm: ArmConfig, q: Joints): Joints {
+  return q.map((qi, i) => {
+    const [lo, hi] = arm.limits[i];
+    for (const c of [qi, qi + 2 * Math.PI, qi - 2 * Math.PI]) {
+      if (c >= lo - 1e-9 && c <= hi + 1e-9) return c;
+    }
+    return qi;
+  }) as Joints;
+}
+
+// ── 역기구학 ─────────────────────────────────────────
+
+export type Elbow = "up" | "down";
+
+export type IKResult =
+  | { ok: true; q: Joints }
+  | { ok: false; reason: "unreachable" | "joint_limit" };
+
+/**
+ * 역기구학 (해석해): 끝점 자세(x, y, phi) → 관절 각도
+ * 1) 손목 위치 = 끝점 - L3·(cos phi, sin phi)
+ * 2) 손목까지는 2관절 팔 문제 → 코사인 법칙으로 q2, 그다음 q1
+ * 3) q3 = phi - q1 - q2
+ * elbow: 팔꿈치가 위로 꺾인 해(up) / 아래로 꺾인 해(down)
+ */
+export function inverseKinematics(arm: ArmConfig, target: Pose, elbow: Elbow = "up"): IKResult {
+  const [L1, L2, L3] = arm.links;
+  const wx = target.x - arm.base.x - L3 * Math.cos(target.phi);
+  const wy = target.y - arm.base.y - L3 * Math.sin(target.phi);
+
+  const c2 = (wx * wx + wy * wy - L1 * L1 - L2 * L2) / (2 * L1 * L2);
+  if (c2 > 1 + 1e-9 || c2 < -1 - 1e-9) return { ok: false, reason: "unreachable" };
+
+  const s2abs = Math.sqrt(Math.max(0, 1 - c2 * c2));
+  // y 위쪽 좌표계에서 q2 < 0 이면 팔꿈치가 위로 솟는다
+  const q2 = Math.atan2(elbow === "up" ? -s2abs : s2abs, Math.min(1, Math.max(-1, c2)));
+  const q1 = Math.atan2(wy, wx) - Math.atan2(L2 * Math.sin(q2), L1 + L2 * Math.cos(q2));
+  const q3 = target.phi - q1 - q2;
+
+  const q = wrapIntoLimits(arm, [normalizeAngle(q1), q2, normalizeAngle(q3)]);
+  if (!withinLimits(arm, q)) return { ok: false, reason: "joint_limit" };
+  return { ok: true, q };
+}
+
+export function jointDistance(a: Joints, b: Joints): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+/**
+ * 위치만 주어졌을 때의 역기구학 (마우스로 끝점을 끌 때 사용)
+ * 3관절 평면 팔은 위치(x, y)만 정하면 자세 phi 가 자유롭다(여유 자유도 1).
+ * → 현재 자세 근처의 phi 부터 넓혀가며 시도하고, 두 팔꿈치 해 중
+ *   제한 안에 있으면서 **현재 관절과 가장 가까운 해**를 고른다 (팔이 갑자기 뒤집히지 않게).
+ */
+export function inverseKinematicsPosition(
+  arm: ArmConfig,
+  target: Vec2,
+  current: Joints,
+  stepDeg = 2,
+): IKResult {
+  const phi0 = current[0] + current[1] + current[2];
+  let best: Joints | null = null;
+  let bestCost = Infinity;
+  let sawLimit = false;
+
+  for (let k = 0; k <= 180 / stepDeg; k++) {
+    for (const sign of k === 0 ? [1] : [1, -1]) {
+      const phi = phi0 + sign * deg(k * stepDeg);
+      for (const elbow of ["up", "down"] as const) {
+        const r = inverseKinematics(arm, { ...target, phi }, elbow);
+        if (!r.ok) {
+          if (r.reason === "joint_limit") sawLimit = true;
+          continue;
+        }
+        // 자세 변화가 적은 해를 우선 (phi 변화에 작은 가중치)
+        const cost = jointDistance(r.q, current) + 0.1 * deg(k * stepDeg);
+        if (cost < bestCost) {
+          bestCost = cost;
+          best = r.q;
+        }
+      }
+    }
+    // 현재 자세 근처에서 이미 답을 찾았으면 더 멀리 볼 필요 없음
+    if (best && k * stepDeg >= 30) break;
+  }
+
+  if (best) return { ok: true, q: best };
+  return { ok: false, reason: sawLimit ? "joint_limit" : "unreachable" };
+}
+
+// ── 작업 공간 / 특이점 ───────────────────────────────
+
+/** 끝점이 닿을 수 있는 최대 거리 (모든 링크를 일직선으로 폈을 때) */
+export function maxReach(arm: ArmConfig): number {
+  return arm.links[0] + arm.links[1] + arm.links[2];
+}
+
+/**
+ * 조작성 지수 (0~1): 손목 위치를 움직이는 2관절 부분의 야코비안 행렬식 |L1·L2·sin q2| 를
+ * 최댓값 L1·L2 로 나눈 값. 0 에 가까울수록 특이점(팔이 다 펴지거나 완전히 접힘) —
+ * 그 근처에서는 특정 방향으로 움직이려면 관절이 매우 빨리 돌아야 한다.
+ */
+export function manipulability(q: Joints): number {
+  return Math.abs(Math.sin(q[1]));
+}
+
+export const SINGULARITY_THRESHOLD = 0.1;
+
+export function isNearSingularity(q: Joints, threshold = SINGULARITY_THRESHOLD): boolean {
+  return manipulability(q) < threshold;
+}
