@@ -1,36 +1,163 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🦾 Arm Factory — 관절 로봇팔 랩
 
-## Getting Started
+> 브라우저에서 직접 움직여 보는 **3관절 로봇팔**: 순기구학·역기구학·작업 공간·특이점·자세 전환
+> (6주 프로젝트 · 1주차 완료 — 최종 목표는 로봇팔이 인형을 분류하는 스마트팩토리 디지털 트윈)
 
-First, run the development server:
+[![CI](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml/badge.svg)](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![Vitest](https://img.shields.io/badge/tests-72%20passed-brightgreen?logo=vitest&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-yellow)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+<br>
+
+## 📌 프로젝트 개요
+
+마우스로 그리퍼를 끌면 로봇팔이 **역기구학**으로 관절 각도를 계산해 따라오고, 슬라이더로 관절을 돌리면
+**순기구학**으로 끝점 위치가 계산됩니다. 위에서 물건을 집을 수 있도록 **그리퍼를 수직으로 유지**하며,
+반대편으로 넘어가는 등 지금 자세로 더 갈 수 없는 순간에만 **짧은 자세 전환**을 합니다.
+
+| 항목 | 내용 |
+|---|---|
+| 🗓 기간 | 2026.12 ~ (6주 계획, 현재 1주차) |
+| 👤 구성 | 개인 프로젝트 (AI 코딩 도구를 활용해 개발, 설계·검증·튜닝은 직접) |
+| 🤖 로봇 | 3관절 평면 팔 — 링크 300 / 250 / 100mm, 어깨 -10~190°, 팔꿈치 ±150°, 손목 ±270° |
+| ✅ 테스트 | Vitest **72개** · GitHub Actions(타입 검사·린트·테스트·빌드) |
+
+<br>
+
+## 🏗 구조
+
+```mermaid
+graph LR
+    UI["🖱 ArmLab.tsx<br/>캔버스 · 슬라이더 · 드래그"]
+    subgraph CORE["📐 src/lib/robotics (화면과 분리된 순수 로직 → 테스트)"]
+        KIN["kinematics.ts<br/>FK · IK · 관절 제한 · 바닥 · 특이점"]
+        PLAN["planDrag<br/>즉시 추종 vs 자세 전환 결정"]
+        MOT["motion.ts<br/>자세 전환 경로 · 바닥 회피 경유 자세"]
+        VIEW["view.ts<br/>월드(m) ↔ 화면(px)"]
+    end
+    UI -->|슬라이더 각도| KIN
+    UI -->|마우스 위치| PLAN
+    PLAN --> KIN
+    PLAN -->|막다른 길일 때만| MOT
+    UI --> VIEW
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+<br>
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## ⚙ 핵심 기능
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 1. 순기구학 / 역기구학 (`kinematics.ts`)
+- **순기구학**: 관절 각도 → 각 관절·끝점 위치 (링크 길이 × 누적 각도의 cos/sin 합)
+- **역기구학(해석해)**: 끝점 자세(x, y, φ) → 손목 위치 → 코사인 법칙으로 팔꿈치 → 어깨 → 손목.
+  팔꿈치 위/아래 **두 해**를 모두 구함
 
-## Learn More
+### 2. 그리퍼 방향 모드
+| 모드 | 동작 |
+|---|---|
+| ⬇ 수직 잡기 | 그리퍼를 바로 아래(-90°)로 — 위에서 물건을 집을 때. 불가능한 곳에선 필요한 만큼만 기울고 다시 수직으로 |
+| 🔒 각도 유지 | 드래그를 시작할 때의 방향 유지 |
+| ↔ 자유 | 위치만 맞추고 관절이 가장 적게 움직이는 방향 |
 
-To learn more about Next.js, take a look at the following resources:
+### 3. 드래그 결정: 즉시 추종 vs 자세 전환 (`planDrag`)
+- 평소: 지금 자세에서 **조금만** 움직여 갈 수 있는 해 중 가장 수직인 해로 **즉시** 따라감
+- 막다른 길(지금 팔꿈치 방향으로는 더 못 감)이거나, 30° 이상 기울어야 하는데 훨씬 수직인 자세가 있을 때만
+  **0.1~0.5초 자세 전환** (관절 보간 + 부드러운 가감속)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 4. 안전 제약
+- 관절 회전 범위, **바닥 충돌**(팔꿈치·손목·끝점이 바닥 아래로 못 감)
+- 자세 전환 경로가 바닥을 지나면 **경유 자세**(격자 탐색, 이동량 최소)를 거침
+- 조작성 지수 |sin q2| 로 **특이점**(팔이 다 펴지거나 접힘) 경고
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+<br>
 
-## Deploy on Vercel
+## 🔍 트러블슈팅 (시뮬레이션으로 원인을 찾은 기록)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### ① 드래그하면 그리퍼가 기울어져서 물건을 집을 수 없음
+- **원인**: 3관절 평면 팔은 위치(x, y)만 정하면 방향 φ 가 자유로움(여유 자유도 1). 위치만 맞추는 IK는 방향을 아무렇게나 정함
+- **해결**: 방향을 고정한 IK + "수직 잡기 가능 범위"(손목 도달 고리를 L3 만큼 평행이동) 시각화
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### ② 반대편으로 넘어가면 뚝 끊기거나 멈춤
+- **측정**: 마우스 경로를 시뮬레이션하니 한 번에 관절이 최대 **354°** 튐
+- **원인**: 손목이 ±120° 일 때, 오른쪽 수직 자세의 관절 합은 **-90°**, 왼쪽은 **+270°** —
+  같은 "아래 방향"이지만 한 바퀴 차이라 넘어가려면 그리퍼가 **반드시 360° 회전**해야 했음 (코드로 해결 불가)
+- **해결**: 손목 범위를 **±270°** 로 (산업용 로봇 수준) + 같은 방향의 각도 표현 중 지금 자세에 가까운 것을 선택
+  → 높이 15cm 횡단 시 **기울기 0°, 전환 없이** 넘어감
+
+### ③ 첫 해결책이 오히려 부자연스러움 → 되돌리고 범위를 좁힘
+- 관절 속도 제한 + 손 떼면 재정렬을 넣었더니 사용자가 "더 이상해졌다" → **평소 동작은 원래대로**, 막다른 길에서만 전환
+
+### ④ 테스트로 찾은 숨은 버그
+- 팔꿈치 아래 수직 집기가 "가능할 것"이라는 **내 가정**이 틀림 (손목 157~179° 필요) → 테스트가 실패해서 발견
+- 관절이 **바닥 아래 52mm** 까지 내려가던 문제 → 바닥 충돌 검사 추가
+- 바닥 검사가 경로를 24점만 봐서 **0.1mm** 파고드는 것을 놓침 → 관절 0.5° 마다 검사 (고정 시드 무작위 200쌍으로 검증)
+- 처음 쓴 테스트가 `if` 안에 있어 조건이 안 맞으면 **아무것도 검사하지 않던** 약한 테스트 → 교체
+
+<br>
+
+## ✅ 테스트 현황
+
+```
+src/lib/robotics/
+├── kinematics.test.ts  # 44개 — FK, IK 왕복(무작위 500자세), 두 해, 관절 제한, 바닥, 특이점,
+│                       #         방향 고정 IK, 연속 드래그, 각도 표현(±2π) 선택
+├── motion.test.ts      # 23개 — 평소 드래그는 전환 0회·정확히 수직, 좌우 횡단(낮음/중간/높음/아치)
+│                       #         멈춤·전환 횟수, 전환 중 바닥 충돌 없음(무작위 200쌍), 전환 시간
+└── view.test.ts        #  5개 — 화면↔월드 좌표 왕복, 비율 유지, 모바일 폭
+```
+
+```bash
+npm test
+```
+
+push·PR마다 GitHub Actions가 타입 검사 → 린트 → 테스트 → 빌드를 실행합니다.
+
+<br>
+
+## 🚀 실행 방법
+
+```bash
+git clone https://github.com/join0115/Arm-Factory.git
+cd Arm-Factory
+npm install
+npm run dev      # http://localhost:3000
+```
+
+<br>
+
+## 🔧 기술적 의사결정
+
+| 결정 | 선택 | 이유 |
+|---|---|---|
+| 역기구학 | 해석해 (코사인 법칙) | 3관절 평면 팔은 닫힌 해가 있어 반복 계산보다 빠르고 정확, 두 해를 모두 얻음 |
+| 방향이 자유일 때 | φ 후보 탐색 + 지금 자세와의 거리 | 매 프레임 팔이 뒤집히지 않도록 연속성 우선 |
+| 반대편 이동 | 손목 범위 확장 + 막다른 길에서만 전환 | 시뮬레이션으로 360° 회전이 물리적으로 필수임을 확인 → 구조를 바꿈 |
+| 바닥 검사 | 관절 변화 0.5° 간격 샘플링 | 고정 개수 샘플은 큰 회전에서 간격이 벌어짐 (실제로 놓친 사례) |
+| 그래픽 | HTML Canvas 2D | 직접 그려서 좌표 변환·기구학이 그대로 드러남 |
+| 로직 위치 | `lib/robotics` 순수 함수 | 화면 없이 테스트, 이후 공장 라인·인형뽑기에서 재사용 |
+
+<br>
+
+## 📈 로드맵 (6주)
+
+| 주 | 목표 | 상태 |
+|---|---|---|
+| 1 | 기구학 코어 + 로봇팔 랩 + CI | ✅ |
+| 2 | 궤적 계획(사다리꼴 속도) + 티칭 펜던트(포인트 저장·재생) | ⏳ |
+| 3 | 공장 라인: 컨베이어 → 비전 검사 → 로봇팔 분류 | |
+| 4 | 인형뽑기 크레인 + Supabase(로그인·인벤토리·랭킹) | |
+| 5 | 스마트팩토리 대시보드 (OEE·불량률 실시간) | |
+| 6 | 배포(Vercel)·데모 GIF·포트폴리오 연결 | |
+
+<br>
+
+## 🛠 Tech Stack
+
+| 분류 | 기술 |
+|---|---|
+| Framework | Next.js 16 (App Router), React 19 |
+| Language | TypeScript |
+| Graphics | HTML Canvas 2D |
+| Test / CI | Vitest, GitHub Actions |
+| 예정 | Supabase, Vercel |
