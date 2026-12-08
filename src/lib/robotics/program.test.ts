@@ -6,6 +6,7 @@ import {
   DEFAULT_LIMITS,
   advance,
   compileProgram,
+  movePoint,
   parseProgram,
   poseAt,
   serializeProgram,
@@ -206,5 +207,20 @@ describe("저장/불러오기", () => {
     const r = parseProgram(JSON.stringify({ version: 1, points: [{ ...A, speed: 500 }, { ...B, speed: 1 }] }));
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.points.map((p) => p.speed)).toEqual([100, 10]);
+  });
+});
+
+describe("movePoint — 목록 순서 바꾸기", () => {
+  const [p, q, r] = [pt(A.q), pt(B.q), pt(C.q)];
+  it("위/아래로 한 칸 이동", () => {
+    expect(movePoint([p, q, r], 1, -1)).toEqual([q, p, r]);
+    expect(movePoint([p, q, r], 1, 1)).toEqual([p, r, q]);
+  });
+  it("맨 위에서 위로, 맨 아래에서 아래로는 그대로 (원본은 안 바뀜)", () => {
+    const list = [p, q, r];
+    expect(movePoint(list, 0, -1)).toEqual([p, q, r]);
+    expect(movePoint(list, 2, 1)).toEqual([p, q, r]);
+    expect(movePoint(list, 0, 1)).not.toBe(list);
+    expect(list).toEqual([p, q, r]);
   });
 });

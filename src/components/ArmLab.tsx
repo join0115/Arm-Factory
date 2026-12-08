@@ -22,6 +22,8 @@ import {
 import { sampleTransition, transitionDuration, transitionPath } from "@/lib/robotics/motion";
 import { type View, fitView, screenToWorld, worldToScreen } from "@/lib/robotics/view";
 import styles from "./ArmLab.module.css";
+import TeachPendant from "./TeachPendant";
+import { useTeachProgram } from "./useTeachProgram";
 
 const ARM = DEFAULT_ARM;
 const HOME: Joints = [deg(70), deg(-100), deg(-60)];
@@ -77,6 +79,16 @@ export default function ArmLab() {
   const rafRef = useRef<number | null>(null);
   const [target, setTarget] = useState<{ x: number; y: number } | null>(null);
   const [size, setSize] = useState({ w: 800, h: 480 });
+
+  // ── 티칭 프로그램 (저장한 위치 목록, 브라우저에 자동 저장) ──
+  const program = useTeachProgram();
+  const saveCurrentPoint = () => {
+    const [a, b, c] = qRef.current;
+    program.commit([
+      ...program.points,
+      { id: program.newId(), q: [a, b, c], motion: "PTP", speed: 100, gripper: "open" },
+    ]);
+  };
 
   const pose = forwardKinematics(ARM, q);
   const m = manipulability(q);
@@ -513,6 +525,16 @@ export default function ArmLab() {
             <button onClick={flipElbow}>팔꿈치 반전</button>
             <button onClick={reset}>홈 자세</button>
           </div>
+        </div>
+
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>티칭 펜던트</h2>
+          <TeachPendant
+            points={program.points}
+            onChange={program.commit}
+            onSaveCurrent={saveCurrentPoint}
+            notice={program.notice}
+          />
         </div>
 
         <div className={styles.card}>

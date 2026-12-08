@@ -235,3 +235,14 @@ export function parseProgram(raw: string | null): { ok: true; points: TeachPoint
   }));
   return { ok: true, points };
 }
+
+// ── 목록 편집 ────────────────────────────────────
+
+/** i 번째 포인트를 위(-1)/아래(+1)로 한 칸. 끝에서는 그대로. 항상 새 배열 */
+export function movePoint(points: TeachPoint[], i: number, dir: -1 | 1): TeachPoint[] {
+  const next = [...points];
+  const j = i + dir;
+  if (j < 0 || j >= next.length) return next;
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+}
