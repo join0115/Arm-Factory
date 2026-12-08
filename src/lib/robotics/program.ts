@@ -5,7 +5,7 @@
  * 각 구간의 이동 방식·속도는 **도착하는 포인트**의 설정을 따른다 (산업용 로봇 관례).
  * 그리퍼는 포인트에 **도착한 뒤** 그 포인트의 상태로 바뀐다.
  */
-import { type ArmConfig, type Joints, aboveFloor, forwardKinematics, withinLimits } from "./kinematics";
+import { type ArmConfig, type Joints, type Vec2, aboveFloor, forwardKinematics, withinLimits } from "./kinematics";
 import { type LinFail, type LinLimits, type LINPlan, planLIN, sampleLIN } from "./linear";
 import { type JointLimits, type PTPPlan, planPTP, samplePTP } from "./trajectory";
 
@@ -267,4 +267,43 @@ export function describeFailure(f: { index: number; reason: LinFail; at: number 
   if (f.at >= 1) return `P${n} 위치${text.point}`;
   const motion = points[f.index]?.motion === "LIN" ? "직선 이동" : "관절 이동";
   return `P${n}${toward(n)} 가는 ${motion} ${Math.round(f.at * 100)}% 지점에서 ${text.path}`;
+}
+
+// ── 캔버스 경로 미리보기 ──────────────────────────
+
+export interface PreviewSegment {
+  toIndex: number;
+  motion: MotionType;
+  ok: boolean; // false: 갈 수 없는 구간 → points 는 양 끝 두 점
+  points: Vec2[]; // 그리퍼 끝점이 지나는 길 (월드 좌표)
+}
+
+const PREVIEW_SAMPLES = 40;
+
+/**
+ * 포인트 사이(P1→P2, …, 반복이면 Pn→P1)의 실제 경로. 재생과 같은 계산(compileProgram)을 구간마다 써서
+ * 미리보기와 실제 움직임이 어긋나지 않게 한다. 막힌 구간이 있어도 나머지 구간은 그린다.
+ */
+export function previewPath(arm: ArmConfig, points: TeachPoint[], lim: MotionLimits, loop: boolean): PreviewSegment[] {
+  const n = points.length;
+  if (n < 2) return [];
+  const order = points.map((_, i) => i).slice(1);
+  if (loop) order.push(0);
+
+  return order.map((idx) => {
+    const prev = points[(idx - 1 + n) % n];
+    const to = points[idx];
+    const r = compileProgram(arm, prev.q, [to], lim, false);
+    const end = (q: Joints) => {
+      const p = forwardKinematics(arm, q);
+      return { x: p.x, y: p.y };
+    };
+    if (!r.ok) return { toIndex: idx, motion: to.motion, ok: false, points: [end(prev.q), end(to.q)] };
+    const prog = r.program;
+    const d = prog.segments[0].duration;
+    const pts = Array.from({ length: PREVIEW_SAMPLES + 1 }, (_, i) =>
+      end(poseAt(prog, { seg: 0, t: (d * i) / PREVIEW_SAMPLES }).q),
+    );
+    return { toIndex: idx, motion: to.motion, ok: true, points: pts };
+  });
 }

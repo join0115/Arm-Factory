@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type FailReason,
   type Joints,
@@ -22,7 +22,7 @@ import {
 import { sampleTransition, transitionDuration, transitionPath } from "@/lib/robotics/motion";
 import { type View, fitView, screenToWorld, worldToScreen } from "@/lib/robotics/view";
 import styles from "./ArmLab.module.css";
-import { DEFAULT_LIMITS, type Gripper } from "@/lib/robotics/program";
+import { DEFAULT_LIMITS, type Gripper, previewPath } from "@/lib/robotics/program";
 import TeachPendant from "./TeachPendant";
 import { type PlaybackFrame, usePlayback } from "./usePlayback";
 import { useTeachProgram } from "./useTeachProgram";
@@ -103,6 +103,11 @@ export default function ArmLab() {
   }, []);
   const pb = usePlayback({ arm: ARM, limits: DEFAULT_LIMITS, points: program.points, loop, getStart, onFrame });
   const busy = pb.status !== "idle"; // 재생·일시정지 중에는 손 조작 잠금
+  const activePoint = pb.active;
+  const errorPoint = pb.error?.index ?? null;
+  // 캔버스 경로 미리보기 (재생과 같은 계산) — 목록·반복이 바뀔 때만 다시 계산
+  const preview = useMemo(() => previewPath(ARM, program.points, DEFAULT_LIMITS, loop), [program.points, loop]);
+  const pointPositions = useMemo(() => program.points.map((p) => forwardKinematics(ARM, p.q)), [program.points]);
 
   const pose = forwardKinematics(ARM, q);
   const m = manipulability(q);
@@ -245,6 +250,44 @@ export default function ArmLab() {
       ctx.stroke();
     }
 
+    // 티칭 경로 미리보기: PTP 는 점선 곡선(끝점이 휘어 감), LIN 은 실선 직선, 갈 수 없는 구간은 빨간 점선
+    ctx.lineWidth = 2;
+    for (const seg of preview) {
+      ctx.strokeStyle = seg.ok ? c.reach : c.danger;
+      ctx.globalAlpha = seg.ok ? 0.55 : 0.9;
+      ctx.setLineDash(seg.ok && seg.motion === "LIN" ? [] : [5, 5]);
+      ctx.beginPath();
+      seg.points.forEach((p, i) => {
+        const sp = S(p);
+        if (i === 0) ctx.moveTo(sp.x, sp.y);
+        else ctx.lineTo(sp.x, sp.y);
+      });
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+
+    // 티칭 포인트 번호: 재생 중 향하는 곳은 채움, 막힌 곳은 빨강
+    ctx.font = "bold 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    pointPositions.forEach((p, i) => {
+      const sp = S(p);
+      const isActive = activePoint === i;
+      const isError = errorPoint === i;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 10, 0, 2 * Math.PI);
+      ctx.fillStyle = isError ? c.danger : isActive ? c.reach : c.bg;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isError ? c.danger : c.reach;
+      ctx.stroke();
+      ctx.fillStyle = isError || isActive ? c.bg : c.reach;
+      ctx.fillText(String(i + 1), sp.x, sp.y + 0.5);
+    });
+    ctx.textAlign = "start";
+    ctx.textBaseline = "alphabetic";
+
     // 목표 (닿지 않을 때 빨간 점선)
     if (target && status.kind !== "ok") {
       const t = S(target);
@@ -287,7 +330,7 @@ export default function ArmLab() {
       ctx.stroke();
     }
 
-    // 그리퍼 (끝점 방향 phi 기준 두 손가락)
+    // 그리퍼 (끝점 방향 phi 기준 두 손가락) — 열림이면 벌리고 닫힘이면 오므림
     const end = pts[3];
     const phi = pose.phi;
     const ux = Math.cos(phi), uy = -Math.sin(phi); // 화면 좌표의 진행 방향
@@ -296,7 +339,8 @@ export default function ArmLab() {
     ctx.lineWidth = 4;
     ctx.beginPath();
     for (const side of [1, -1]) {
-      const bx = end.x + nx * 10 * side, by = end.y + ny * 10 * side;
+      const spread = gripper === "open" ? 10 : 4;
+      const bx = end.x + nx * spread * side, by = end.y + ny * spread * side;
       ctx.moveTo(end.x, end.y);
       ctx.lineTo(bx, by);
       ctx.lineTo(bx + ux * 14, by + uy * 14);
@@ -311,7 +355,7 @@ export default function ArmLab() {
     ctx.arc(end.x, end.y, GRAB_RADIUS_PX - 6, 0, 2 * Math.PI);
     ctx.stroke();
     ctx.setLineDash([]);
-  }, [q, size, target, status.kind, pose, nearLimit, mode]);
+  }, [q, size, target, status.kind, pose, nearLimit, mode, preview, pointPositions, activePoint, errorPoint, gripper]);
 
   // ── 자세 전환 애니메이션 (반대편으로 넘어갈 때만, 0.1~0.5초) ──
   // moveTo 가 전환 끝에 자기 자신을 다시 부르므로, 함수 참조는 ref 로 넘긴다

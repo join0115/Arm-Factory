@@ -10,6 +10,7 @@ import {
   movePoint,
   parseProgram,
   poseAt,
+  previewPath,
   serializeProgram,
 } from "./program";
 
@@ -253,5 +254,50 @@ describe("describeFailure — 한국어 조사", () => {
     const many = Array.from({ length: 10 }, () => pt(A.q));
     const say = (i: number) => describeFailure({ index: i, reason: "floor", at: 0.5 }, many).split(" ")[0];
     expect([0, 1, 2, 3, 5, 6, 9].map(say)).toEqual(["P1로", "P2로", "P3으로", "P4로", "P6으로", "P7로", "P10으로"]);
+  });
+});
+
+describe("previewPath — 캔버스에 그릴 포인트 사이 경로", () => {
+  const fk = (q: Joints) => forwardKinematics(ARM, q);
+
+  it("P1→P2, P2→P3 구간: 양 끝이 포인트 위치, 도착 포인트·이동 방식 표시", () => {
+    const segs = previewPath(ARM, [A, B, C], DEFAULT_LIMITS, false);
+    expect(segs.map((s) => [s.toIndex, s.motion, s.ok])).toEqual([
+      [1, "LIN", true],
+      [2, "PTP", true],
+    ]);
+    for (const [s, from, to] of [
+      [segs[0], A, B],
+      [segs[1], B, C],
+    ] as const) {
+      expect(s.points[0].x).toBeCloseTo(fk(from.q).x, 6);
+      expect(s.points[0].y).toBeCloseTo(fk(from.q).y, 6);
+      expect(s.points.at(-1)!.x).toBeCloseTo(fk(to.q).x, 6);
+      expect(s.points.at(-1)!.y).toBeCloseTo(fk(to.q).y, 6);
+    }
+  });
+
+  it("LIN 은 직선(수직 하강이면 x 그대로), PTP 는 곡선이 보이도록 여러 점", () => {
+    const [lin, ptp] = previewPath(ARM, [A, B, C], DEFAULT_LIMITS, false);
+    for (const p of lin.points) expect(Math.abs(p.x - fk(A.q).x)).toBeLessThan(1e-4);
+    expect(ptp.points.length).toBeGreaterThan(10);
+  });
+
+  it("반복이면 마지막 → P1 구간 추가", () => {
+    expect(previewPath(ARM, [A, B, C], DEFAULT_LIMITS, true).map((s) => s.toIndex)).toEqual([1, 2, 0]);
+  });
+
+  it("갈 수 없는 구간은 ok:false 와 양 끝 두 점 (빨간 점선으로 그림), 다른 구간은 계속 그림", () => {
+    const low1 = pt(at(0.35, 0.05));
+    const low2 = pt(at(-0.35, 0.05), { motion: "LIN" });
+    const segs = previewPath(ARM, [low1, low2, A], DEFAULT_LIMITS, false);
+    expect(segs[0].ok).toBe(false);
+    expect(segs[0].points).toHaveLength(2);
+    expect(segs[1].ok).toBe(true);
+  });
+
+  it("포인트가 2개 미만이면 그릴 구간 없음", () => {
+    expect(previewPath(ARM, [], DEFAULT_LIMITS, true)).toEqual([]);
+    expect(previewPath(ARM, [A], DEFAULT_LIMITS, true)).toEqual([]);
   });
 });
