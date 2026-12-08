@@ -41,8 +41,8 @@ export const POSES = {
 } satisfies Record<string, Vec2>;
 type PoseName = keyof typeof POSES;
 
-const GRIP_TIME = 0.3; // 그리퍼 닫히는 시간 (s)
-const RELEASE_TIME = 0.3;
+export const GRIP_TIME = 0.3; // 그리퍼 닫히는 시간 (s)
+export const RELEASE_TIME = 0.3;
 const LIN_SPEED = 50; // 부품 근처 직선 이동은 천천히 (%)
 
 export interface Binned {

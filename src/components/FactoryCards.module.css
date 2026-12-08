@@ -1,0 +1,155 @@
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.empty {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+/* ── 카메라 ── */
+.shot {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.pixels {
+  display: block;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
+.facts {
+  flex: 1;
+  min-width: 140px;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.fact {
+  display: grid;
+  gap: 1px;
+}
+
+.factName {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.factValue {
+  font-variant-numeric: tabular-nums;
+}
+
+.pass {
+  color: var(--ok);
+}
+
+.fail {
+  color: var(--danger);
+}
+
+.verdict {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.legend {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ── 로봇 상태 ── */
+.steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  counter-reset: step;
+  padding: 0;
+  margin: 0;
+}
+
+.step {
+  counter-increment: step;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.step::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepNow {
+  border-color: var(--accent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.stepNow::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.now {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.bar {
+  margin-top: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.held {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}

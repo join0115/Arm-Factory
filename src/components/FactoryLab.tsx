@@ -5,6 +5,8 @@ import { DEFAULT_ARM as ARM, forwardKinematics, jointPositions } from "@/lib/rob
 import { type View, fitView, worldToScreen } from "@/lib/robotics/view";
 import { type FactoryState, POSES, createFactory, runFactory } from "@/lib/factory/factory";
 import { DEFAULT_LINE as LINE, type Part } from "@/lib/factory/line";
+import { CameraCard, RobotCard } from "./FactoryCards";
+import cardStyles from "./FactoryCards.module.css";
 import styles from "./FactoryLab.module.css";
 
 const SEED = 2026; // 고정 시드 → 새로고침해도 같은 부품 순서 (재현 가능)
@@ -325,6 +327,11 @@ export default function FactoryLab() {
         <span className={styles.clock}>라인 가동 {fs.time.toFixed(1)}초</span>
       </div>
       {fs.time === 0 && <p className={styles.hint}>▶ 시작을 누르면 오른쪽 투입구에서 부품이 들어오기 시작해요.</p>}
+
+      <div className={cardStyles.cards}>
+        <CameraCard fs={fs} />
+        <RobotCard fs={fs} />
+      </div>
     </div>
   );
 }
