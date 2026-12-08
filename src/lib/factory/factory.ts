@@ -140,7 +140,7 @@ export function createFactory(seed: number, camera: CameraConfig = DEFAULT_CAMER
     time: 0,
     line: createLine(seed),
     camRng: (seed ^ 0x9e3779b9) >>> 0 || 1,
-    camera,
+    camera: { ...camera }, // 복사: 기본 설정 객체를 같이 쓰지 않게
     inspections: {},
     lastShot: null,
     cell: { phase: "wait", q: poses.home, gripper: "open", held: null, motion: null, timer: 0, cycleStart: 0 },
@@ -149,6 +149,11 @@ export function createFactory(seed: number, camera: CameraConfig = DEFAULT_CAMER
     bins: { ok: [], ng: [] },
     stats: { processed: 0, misjudged: 0, cycleTimes: [] },
   };
+}
+
+/** 카메라 잡음 바꾸기 — 다음 촬영부터 적용, 이미 검사한 결과는 그대로 */
+export function setCameraNoise(state: FactoryState, noise: number): FactoryState {
+  return { ...state, camera: { ...state.camera, noise } };
 }
 
 // ── 한 걸음 ─────────────────────────────────────

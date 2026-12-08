@@ -99,3 +99,21 @@
   font-size: 13px;
   color: var(--muted);
 }
+
+.noise {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.noise b {
+  display: inline-block;
+  min-width: 2ch;
+}
+
+.noise input {
+  width: 140px;
+  accent-color: var(--accent);
+}

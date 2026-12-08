@@ -1,7 +1,8 @@
 /**
  * 공장 화면 표시용 계산 (그리기와 무관한 순수 함수)
  */
-import type { Phase } from "./factory";
+import type { FactoryState, Phase } from "./factory";
+import { DEFAULT_LINE } from "./line";
 
 /** 상태 머신 8단계 — 화면의 '로봇 상태' 카드 순서 */
 export const PHASES: { id: Phase; label: string; desc: string }[] = [
@@ -36,4 +37,43 @@ export function maskOutline(mask: boolean[], width: number, height: number): Seg
     }
   }
   return segs;
+}
+
+export interface Summary {
+  processed: number;
+  ok: number; // 정상 상자
+  ng: number; // 불량 상자
+  misjudged: number;
+  falseReject: number; // 정상품을 불량 상자로 (아깝지만 안전한 실수)
+  escaped: number; // 불량품을 정상 상자로 (위험한 실수)
+  accuracy: number | null; // 아직 처리한 게 없으면 null
+  avgCycle: number | null; // 초
+  perMinute: number; // 분당 처리량
+  waiting: number; // 벨트 위 부품 수
+  spawnInterval: number; // 투입 간격 (초)
+  bottleneck: boolean; // 로봇 사이클 > 투입 간격 → 부품이 쌓임
+}
+
+/** 집계 카드 숫자 */
+export function summarize(fs: FactoryState): Summary {
+  const all = [...fs.bins.ok, ...fs.bins.ng];
+  const processed = all.length;
+  const falseReject = all.filter((b) => b.part.defect === "none" && b.verdict !== "ok").length;
+  const escaped = all.filter((b) => b.part.defect !== "none" && b.verdict === "ok").length;
+  const c = fs.stats.cycleTimes;
+  const avgCycle = c.length ? c.reduce((a, b) => a + b, 0) / c.length : null;
+  return {
+    processed,
+    ok: fs.bins.ok.length,
+    ng: fs.bins.ng.length,
+    misjudged: fs.stats.misjudged,
+    falseReject,
+    escaped,
+    accuracy: processed ? 1 - fs.stats.misjudged / processed : null,
+    avgCycle,
+    perMinute: fs.time > 0 ? processed / (fs.time / 60) : 0,
+    waiting: fs.line.parts.length,
+    spawnInterval: DEFAULT_LINE.spawnInterval,
+    bottleneck: avgCycle !== null && avgCycle > DEFAULT_LINE.spawnInterval,
+  };
 }

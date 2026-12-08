@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_ARM as ARM, forwardKinematics, jointPositions } from "@/lib/robotics/kinematics";
 import { type View, fitView, worldToScreen } from "@/lib/robotics/view";
-import { type FactoryState, POSES, createFactory, runFactory } from "@/lib/factory/factory";
+import { type FactoryState, POSES, createFactory, runFactory, setCameraNoise } from "@/lib/factory/factory";
+import { DEFAULT_CAMERA } from "@/lib/factory/vision";
 import { DEFAULT_LINE as LINE, type Part } from "@/lib/factory/line";
-import { CameraCard, RobotCard } from "./FactoryCards";
+import { CameraCard, RobotCard, StatsCard } from "./FactoryCards";
 import cardStyles from "./FactoryCards.module.css";
 import styles from "./FactoryLab.module.css";
 
@@ -58,6 +59,11 @@ export default function FactoryLab() {
   const [fs, setFs] = useState<FactoryState>(() => createFactory(SEED));
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
+  const [noise, setNoise] = useState(DEFAULT_CAMERA.noise);
+  const changeNoise = (n: number) => {
+    setNoise(n);
+    setFs((s) => setCameraNoise(s, n)); // 다음 촬영부터 적용
+  };
   const [size, setSize] = useState({ w: 900, h: 450 });
 
   // 벨트 무늬가 실제 이동 거리만큼 흐르게: 이전 프레임과 같은 부품의 x 차이로 계산
@@ -295,7 +301,7 @@ export default function FactoryLab() {
     setRunning(false);
     beltRef.current = { offset: 0, prev: new Map() };
     shotRef.current = { id: -1, at: -Infinity };
-    setFs(createFactory(SEED));
+    setFs(createFactory(SEED, { ...DEFAULT_CAMERA, noise })); // 잡음 설정은 유지
   };
 
   return (
@@ -321,16 +327,34 @@ export default function FactoryLab() {
             </button>
           ))}
         </div>
+        <label className={styles.noise}>
+          <span>
+            카메라 잡음 <b>{noise}</b>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={40}
+            step={5}
+            value={noise}
+            onChange={(e) => changeNoise(Number(e.target.value))}
+            aria-describedby="noise-help"
+          />
+        </label>
         <button onClick={reset} disabled={fs.time === 0}>
           ↺ 처음부터
         </button>
         <span className={styles.clock}>라인 가동 {fs.time.toFixed(1)}초</span>
       </div>
-      {fs.time === 0 && <p className={styles.hint}>▶ 시작을 누르면 오른쪽 투입구에서 부품이 들어오기 시작해요.</p>}
+      <p id="noise-help" className={styles.hint}>
+        {fs.time === 0 && "▶ 시작을 누르면 오른쪽 투입구에서 부품이 들어오기 시작해요. "}
+        카메라 잡음은 다음 촬영부터 적용돼요. 25까지는 거의 항상 맞히고, 30부터는 정상품을 깨짐으로 잘못 거부하는 일이 늘어요.
+      </p>
 
       <div className={cardStyles.cards}>
         <CameraCard fs={fs} />
         <RobotCard fs={fs} />
+        <StatsCard fs={fs} />
       </div>
     </div>
   );

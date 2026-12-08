@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { type FactoryState, GRIP_TIME, RELEASE_TIME } from "@/lib/factory/factory";
-import { PHASES, maskOutline, phaseIndex } from "@/lib/factory/display";
+import { PHASES, maskOutline, phaseIndex, summarize } from "@/lib/factory/display";
 import type { Part } from "@/lib/factory/line";
 import { DEFAULT_INSPECT, IMAGE_SIZE, type Verdict, hueDistance } from "@/lib/factory/vision";
 import styles from "./FactoryCards.module.css";
@@ -155,6 +155,54 @@ export function RobotCard({ fs }: { fs: FactoryState }) {
           ? `들고 있는 부품 #${cell.held.part.id} → ${cell.held.verdict === "ok" ? "정상" : "불량"} 상자 (판정: ${VERDICT_LABEL[cell.held.verdict]})`
           : "들고 있는 부품 없음"}
       </p>
+    </section>
+  );
+}
+
+const fmtPct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
+
+export function StatsCard({ fs }: { fs: FactoryState }) {
+  const m = summarize(fs);
+  const tiles: { name: string; value: string; note?: string; tone?: "pass" | "fail" }[] = [
+    { name: "처리", value: `${m.processed}개`, note: `분당 ${m.perMinute.toFixed(1)}개` },
+    { name: "정상 상자 / 불량 상자", value: `${m.ok} / ${m.ng}` },
+    {
+      name: "오판",
+      value: `${m.misjudged}개`,
+      note: m.misjudged ? `정상품 거부 ${m.falseReject}, 불량품 통과 ${m.escaped}` : `정확도 ${fmtPct(m.accuracy)}`,
+      tone: m.misjudged ? "fail" : m.processed ? "pass" : undefined,
+    },
+    {
+      name: "평균 사이클",
+      value: m.avgCycle === null ? "–" : `${m.avgCycle.toFixed(1)}초`,
+      note: `투입 간격 ${m.spawnInterval}초`,
+    },
+    { name: "벨트 위 대기", value: `${m.waiting}개` },
+  ];
+
+  return (
+    <section className={styles.card} aria-label="집계">
+      <h2 className={styles.title}>📊 집계</h2>
+      <dl className={styles.tiles}>
+        {tiles.map((t) => (
+          <div key={t.name} className={styles.tile}>
+            <dt className={styles.factName}>{t.name}</dt>
+            <dd className={`${styles.tileValue} ${t.tone ? styles[t.tone] : ""}`}>
+              {t.tone === "fail" ? "⚠ " : t.tone === "pass" ? "✓ " : ""}
+              {t.value}
+            </dd>
+            {t.note && <dd className={styles.tileNote}>{t.note}</dd>}
+          </div>
+        ))}
+      </dl>
+      {m.bottleneck && (
+        <p className={styles.notice}>
+          ⚠ 병목: 로봇 한 사이클({m.avgCycle!.toFixed(1)}초)이 투입 간격({m.spawnInterval}초)보다 길어서 벨트에 부품이 쌓여요.
+        </p>
+      )}
+      {m.accuracy !== null && m.misjudged === 0 && (
+        <p className={styles.legend}>오판이 없어요. 카메라 잡음을 올리면 검사가 틀리기 시작하는 지점을 볼 수 있어요.</p>
+      )}
     </section>
   );
 }

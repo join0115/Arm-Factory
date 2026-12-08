@@ -188,3 +188,14 @@ describe("runFactory — 화면 한 프레임만큼 진행 (배속·잘게 나�
     expect(b.line.parts.map((p) => p.id)).toEqual(a.line.parts.map((p) => p.id));
   });
 });
+
+describe("카메라 설정", () => {
+  it("공장은 카메라 설정을 복사해서 가짐 — 넘겨준 설정 객체를 나중에 바꿔도 공장은 그대로", () => {
+    const cam = { ...DEFAULT_CAMERA, noise: 15 };
+    const f = createFactory(1, cam);
+    expect(f.camera).not.toBe(cam);
+    cam.noise = 99;
+    expect(f.camera.noise).toBe(15);
+    expect(createFactory(1).camera).not.toBe(DEFAULT_CAMERA);
+  });
+});
