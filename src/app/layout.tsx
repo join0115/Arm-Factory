@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import SiteNav from "@/components/SiteNav";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,13 +15,16 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Arm Factory — 관절 로봇팔 랩",
-  description: "브라우저에서 움직이는 3관절 로봇팔: 순기구학·역기구학·작업 공간·특이점",
+  description: "브라우저에서 움직이고 티칭하는 3관절 로봇팔과 부품 분류 공장 라인",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body>{children}</body>
+      <body>
+        <SiteNav />
+        {children}
+      </body>
     </html>
   );
 }
