@@ -1,0 +1,130 @@
+.lab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.canvasWrap {
+  min-width: 0;
+}
+
+.canvas {
+  display: block;
+  max-width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  /* 인형뽑기 전용 그림 색 (캔버스가 getComputedStyle 로 읽음) */
+  --glass: rgba(37, 99, 235, 0.05);
+  --frame: #64748b;
+  --rail: #94a3b8;
+  --metal: #475569;
+  --doll-common: #3b82f6;
+  --doll-uncommon: #8b5cf6;
+  --doll-rare: #d97706;
+  --doll-eye: #16181d;
+}
+
+@media (prefers-color-scheme: dark) {
+  .canvas {
+    --glass: rgba(96, 165, 250, 0.06);
+    --frame: #94a3b8;
+    --rail: #64748b;
+    --metal: #cbd5e1;
+    --doll-common: #60a5fa;
+    --doll-uncommon: #a78bfa;
+    --doll-rare: #fbbf24;
+    --doll-eye: #0d1014;
+  }
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.controls button {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: none; /* 누르고 있는 동안 페이지가 스크롤·확대되지 않게 */
+  user-select: none;
+}
+
+.controls button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.controls .pressed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.controls .primary {
+  min-width: 96px;
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 600;
+}
+
+.status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dots {
+  display: inline-flex;
+  gap: 3px;
+  vertical-align: middle;
+}
+
+.dot,
+.dotUsed {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+}
+
+.dot {
+  background: var(--accent);
+}
+
+.score b {
+  font-size: 18px;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hint kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+}

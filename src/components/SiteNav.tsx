@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import styles from "./SiteNav.module.css";
 
 const LINKS = [
+  { href: "/crane", label: "🧸 인형뽑기" },
   { href: "/factory", label: "🏭 공장" },
   { href: "/", label: "🦾 로봇팔 랩" },
 ] as const;
