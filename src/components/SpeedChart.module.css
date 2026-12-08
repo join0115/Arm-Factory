@@ -1,0 +1,90 @@
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.empty {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.panel {
+  margin: 0;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+/* 선 모양 견본 — 이 그래프의 선 색이 팔 그림의 어느 링크인지 이어줌 */
+.swatch {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.canvas {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  cursor: crosshair;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.table {
+  font-size: 12px;
+}
+
+.table summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.table summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.table table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.table th[scope="row"],
+.table thead th:first-child {
+  text-align: left;
+}

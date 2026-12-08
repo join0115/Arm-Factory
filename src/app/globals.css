@@ -39,9 +39,10 @@
     --reach: #60a5fa;
     --trail: #1e40af;
     --joint: #cbd5e1;
-    --link-1: #60a5fa;
-    --link-2: #22d3ee;
-    --link-3: #a78bfa;
+    /* 다크 모드 링크(=관절) 색: 색 검증 스크립트 통과값 (이전 #60a5fa/#22d3ee/#a78bfa 는 너무 밝고 J1·J2 구분 ΔE 13.2 < 15) */
+    --link-1: #3b82f6;
+    --link-2: #0d9488;
+    --link-3: #8b5cf6;
   }
 }
 

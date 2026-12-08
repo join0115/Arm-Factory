@@ -198,3 +198,7 @@
 .info {
   color: var(--accent);
 }
+
+.speedCard {
+  margin-top: 14px;
+}

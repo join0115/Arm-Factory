@@ -20,6 +20,7 @@ export interface PlaybackFrame {
   q: Joints;
   qd: Joints;
   gripper: Gripper;
+  t: number; // 재생 시간 (s) — 일시정지 동안은 흐르지 않음, 새로 재생하면 0부터
 }
 
 interface Options {
@@ -51,6 +52,7 @@ export function usePlayback({ arm, limits, points, loop, getStart, onFrame }: Op
   const loopRef = useRef(loop);
   const rafRef = useRef<number | null>(null);
   const lastRef = useRef<number | null>(null);
+  const elapsedRef = useRef(0);
   const onFrameRef = useRef(onFrame);
   useEffect(() => {
     onFrameRef.current = onFrame;
@@ -70,10 +72,11 @@ export function usePlayback({ arm, limits, points, loop, getStart, onFrame }: Op
       if (!prog) return;
       const dt = lastRef.current === null ? 0 : Math.min(MAX_DT, (now - lastRef.current) / 1000);
       lastRef.current = now;
+      elapsedRef.current += dt;
       const r = advance(prog, stateRef.current, dt, { loop: loopRef.current, stepMode: stepModeRef.current });
       stateRef.current = r.state;
       const p = poseAt(prog, r.state);
-      onFrameRef.current({ q: p.q, qd: p.qd, gripper: p.gripper });
+      onFrameRef.current({ q: p.q, qd: p.qd, gripper: p.gripper, t: elapsedRef.current });
       setActive(p.target);
       if (r.done) {
         rafRef.current = null;
@@ -105,6 +108,7 @@ export function usePlayback({ arm, limits, points, loop, getStart, onFrame }: Op
     setError(null);
     progRef.current = r.program;
     stateRef.current = { seg: 0, t: 0 };
+    elapsedRef.current = 0;
     return true;
   }, [arm, getStart, points, limits, loop]);
 

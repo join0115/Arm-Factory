@@ -23,6 +23,8 @@ import { sampleTransition, transitionDuration, transitionPath } from "@/lib/robo
 import { type View, fitView, screenToWorld, worldToScreen } from "@/lib/robotics/view";
 import styles from "./ArmLab.module.css";
 import { DEFAULT_LIMITS, type Gripper, previewPath } from "@/lib/robotics/program";
+import { type SpeedSample, pushSample } from "@/lib/robotics/speedLog";
+import SpeedChart, { SPEED_WINDOW } from "./SpeedChart";
 import TeachPendant from "./TeachPendant";
 import { type PlaybackFrame, usePlayback } from "./usePlayback";
 import { useTeachProgram } from "./useTeachProgram";
@@ -95,11 +97,13 @@ export default function ArmLab() {
   // ── 재생 ──
   const [loop, setLoop] = useState(false);
   const [gripper, setGripper] = useState<Gripper>("open");
+  const [speedLog, setSpeedLog] = useState<SpeedSample[]>([]); // 재생 중 관절 속도 (속도 그래프)
   const getStart = useCallback(() => qRef.current, []);
   const onFrame = useCallback((f: PlaybackFrame) => {
     qRef.current = f.q;
     setQ(f.q);
     setGripper(f.gripper);
+    setSpeedLog((log) => pushSample(log, { t: f.t, qd: f.qd }, SPEED_WINDOW));
   }, []);
   const pb = usePlayback({ arm: ARM, limits: DEFAULT_LIMITS, points: program.points, loop, getStart, onFrame });
   const busy = pb.status !== "idle"; // 재생·일시정지 중에는 손 조작 잠금
@@ -545,6 +549,11 @@ export default function ArmLab() {
           aria-label="로봇팔 작업 공간. 드래그하면 끝점이 따라옵니다."
         />
         <p className={styles.hint}>캔버스를 클릭하거나 드래그하면 그리퍼가 그 위치로 갑니다 (역기구학)</p>
+
+        <div className={`${styles.card} ${styles.speedCard}`}>
+          <h2 className={styles.cardTitle}>관절 속도 (재생 중)</h2>
+          <SpeedChart log={speedLog} limits={DEFAULT_LIMITS.joints.vMax} names={JOINT_NAMES} />
+        </div>
       </div>
 
       <div className={styles.panel}>
