@@ -8,7 +8,11 @@ import { DEFAULT_CRANE as C } from "@/lib/crane/crane";
 import { ATTEMPTS } from "@/lib/crane/game";
 import { type DollKind, PRIZES } from "@/lib/crane/prizes";
 import { SHELF_X, TRAY } from "@/lib/crane/sorter";
+import { addGameToRecord } from "@/lib/crane/display";
+import { BagCard, DexCard, NoticeBar, SorterCard } from "./CraneCards";
+import cardStyles from "./CraneCards.module.css";
 import styles from "./CraneLab.module.css";
+import { useCraneRecord } from "./useCraneRecord";
 
 const WORLD = { minX: -0.55, maxX: 1.16, minY: -0.05, maxY: 0.64 };
 const CABINET = { left: 0.355, right: 1.12, top: 0.58 };
@@ -54,6 +58,22 @@ export default function CraneLab() {
   const [arcade, setArcade] = useState<ArcadeState>(() => createArcade(2026)); // 첫 판은 고정 시드(서버·브라우저 화면 일치), 새 게임부터 무작위
   const [size, setSize] = useState({ w: 900, h: 380 });
   const [held, setHeld] = useState<Dir>(0); // 화면 버튼으로 누르고 있는 방향 (표시용)
+  const [gameKey, setGameKey] = useState(0); // 판 번호 (기록을 판마다 한 번만 저장)
+  const { record, update } = useCraneRecord();
+  const recordedRef = useRef(-1);
+
+  // 판이 끝나는 순간 브라우저 기록에 한 번 저장
+  const { over, score, caught } = arcade.game;
+  useEffect(() => {
+    if (!over || recordedRef.current === gameKey) return;
+    recordedRef.current = gameKey;
+    update((r) => addGameToRecord(r, score, caught));
+  }, [over, score, caught, gameKey, update]);
+
+  const restart = () => {
+    setArcade(createArcade(Date.now() >>> 0));
+    setGameKey((k) => k + 1);
+  };
 
   // 입력: 키보드·버튼이 같이 쓰는 방향 / 집기(한 번만)
   const keysRef = useRef({ left: false, right: false, button: 0 as Dir });
@@ -388,12 +408,19 @@ export default function CraneLab() {
           <span className={styles.score}>
             점수 <b>{game.score}</b>
           </span>
-          <button onClick={() => setArcade(createArcade(Date.now() >>> 0))}>↺ 새 게임</button>
+          <button onClick={restart}>↺ 새 게임</button>
         </div>
       </div>
       <p className={styles.hint}>
         키보드: <kbd>←</kbd> <kbd>→</kbd> 누르고 있는 동안 이동, <kbd>스페이스</kbd> 집기. 인형 한가운데를 노릴수록 잘 잡혀요.
       </p>
+      <NoticeBar notice={arcade.notice} />
+
+      <div className={cardStyles.cards}>
+        <BagCard arcade={arcade} record={record} onRestart={restart} />
+        <SorterCard arcade={arcade} />
+        <DexCard />
+      </div>
     </div>
   );
 }

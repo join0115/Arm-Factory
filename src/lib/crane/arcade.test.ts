@@ -97,3 +97,22 @@ describe("runArcade — 화면 한 프레임", () => {
     expect(runArcade(a, 0, IDLE)).toBe(a);
   });
 });
+
+describe("방금 결과 알림", () => {
+  it("처음엔 없음, 시도가 끝나면 알림이 생기고 번호가 늘어남 (화면이 새 알림을 구분)", () => {
+    let a = createArcade(3);
+    expect(a.notice).toBeNull();
+    a = attempt(a);
+    expect(a.notice).not.toBeNull();
+    const first = a.notice!.seq;
+    a = attempt(a);
+    expect(a.notice!.seq).toBeGreaterThan(first);
+  });
+
+  it("뽑은 인형이 있으면 그 알림 문구에 점수가 있음", () => {
+    let a = createArcade(3);
+    for (let i = 0; i < ATTEMPTS && a.game.caught.length === 0; i++) a = attempt(a);
+    expect(a.notice!.tone === "good" || a.notice!.tone === "lucky").toBe(true);
+    expect(a.notice!.text).toMatch(/\+\d점/);
+  });
+});

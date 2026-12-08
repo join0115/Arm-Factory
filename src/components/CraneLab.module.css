@@ -2,6 +2,21 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* 인형 색: 캔버스와 카드 아이콘이 같이 씀 */
+  /* 색 구분 검사(색약 포함) 통과한 조합: 파랑·분홍·주황 */
+  --doll-common: #2563eb;
+  --doll-uncommon: #db2777;
+  --doll-rare: #d97706;
+  --doll-eye: #16181d;
+}
+
+@media (prefers-color-scheme: dark) {
+  .lab {
+    --doll-common: #3b82f6;
+    --doll-uncommon: #db2777;
+    --doll-rare: #d97706;
+    --doll-eye: #0d1014;
+  }
 }
 
 .canvasWrap {
@@ -18,10 +33,6 @@
   --frame: #64748b;
   --rail: #94a3b8;
   --metal: #475569;
-  --doll-common: #3b82f6;
-  --doll-uncommon: #8b5cf6;
-  --doll-rare: #d97706;
-  --doll-eye: #16181d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -30,10 +41,6 @@
     --frame: #94a3b8;
     --rail: #64748b;
     --metal: #cbd5e1;
-    --doll-common: #60a5fa;
-    --doll-uncommon: #a78bfa;
-    --doll-rare: #fbbf24;
-    --doll-eye: #0d1014;
   }
 }
 
