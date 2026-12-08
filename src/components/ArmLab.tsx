@@ -22,7 +22,9 @@ import {
 import { sampleTransition, transitionDuration, transitionPath } from "@/lib/robotics/motion";
 import { type View, fitView, screenToWorld, worldToScreen } from "@/lib/robotics/view";
 import styles from "./ArmLab.module.css";
+import { DEFAULT_LIMITS, type Gripper } from "@/lib/robotics/program";
 import TeachPendant from "./TeachPendant";
+import { type PlaybackFrame, usePlayback } from "./usePlayback";
 import { useTeachProgram } from "./useTeachProgram";
 
 const ARM = DEFAULT_ARM;
@@ -89,6 +91,18 @@ export default function ArmLab() {
       { id: program.newId(), q: [a, b, c], motion: "PTP", speed: 100, gripper: "open" },
     ]);
   };
+
+  // ── 재생 ──
+  const [loop, setLoop] = useState(false);
+  const [gripper, setGripper] = useState<Gripper>("open");
+  const getStart = useCallback(() => qRef.current, []);
+  const onFrame = useCallback((f: PlaybackFrame) => {
+    qRef.current = f.q;
+    setQ(f.q);
+    setGripper(f.gripper);
+  }, []);
+  const pb = usePlayback({ arm: ARM, limits: DEFAULT_LIMITS, points: program.points, loop, getStart, onFrame });
+  const busy = pb.status !== "idle"; // 재생·일시정지 중에는 손 조작 잠금
 
   const pose = forwardKinematics(ARM, q);
   const m = manipulability(q);
@@ -394,6 +408,7 @@ export default function ArmLab() {
   );
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (busy) return;
     draggingRef.current = true;
     lockPhiRef.current = forwardKinematics(ARM, qRef.current).phi; // '각도 유지' 기준
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -461,6 +476,15 @@ export default function ArmLab() {
     trailRef.current = [];
   };
 
+  /** 재생 시작 전: 드래그 중이던 자세 전환·경고를 정리 */
+  const beforePlay = () => {
+    cancelTransition();
+    draggingRef.current = false;
+    setTarget(null);
+    setStatus({ kind: "ok" });
+    setTilt(0);
+  };
+
   const singular = m < SINGULARITY_THRESHOLD;
 
   return (
@@ -490,6 +514,7 @@ export default function ArmLab() {
                 aria-checked={mode === gm.id}
                 className={mode === gm.id ? styles.segActive : styles.seg}
                 onClick={() => changeMode(gm.id)}
+                disabled={busy}
               >
                 {gm.label}
               </button>
@@ -515,6 +540,7 @@ export default function ArmLab() {
                 step={0.5}
                 value={toDeg(qi)}
                 onChange={(e) => setJoint(i, Number(e.target.value))}
+                disabled={busy}
               />
               <span className={styles.range}>
                 {toDeg(ARM.limits[i][0]).toFixed(0)}° ~ {toDeg(ARM.limits[i][1]).toFixed(0)}°
@@ -522,8 +548,12 @@ export default function ArmLab() {
             </label>
           ))}
           <div className={styles.buttons}>
-            <button onClick={flipElbow}>팔꿈치 반전</button>
-            <button onClick={reset}>홈 자세</button>
+            <button onClick={flipElbow} disabled={busy}>
+              팔꿈치 반전
+            </button>
+            <button onClick={reset} disabled={busy}>
+              홈 자세
+            </button>
           </div>
         </div>
 
@@ -531,9 +561,32 @@ export default function ArmLab() {
           <h2 className={styles.cardTitle}>티칭 펜던트</h2>
           <TeachPendant
             points={program.points}
-            onChange={program.commit}
+            onChange={(next) => {
+              pb.clearError();
+              program.commit(next);
+            }}
             onSaveCurrent={saveCurrentPoint}
             notice={program.notice}
+            playback={{
+              status: pb.status,
+              active: pb.active,
+              error: pb.error,
+              loop,
+              onPlay: () => {
+                if (pb.status === "idle") beforePlay();
+                pb.play();
+              },
+              onPause: pb.pause,
+              onStep: () => {
+                if (pb.status === "idle") beforePlay();
+                pb.step();
+              },
+              onStop: pb.stop,
+              onToggleLoop: () => {
+                pb.clearError();
+                setLoop((v) => !v);
+              },
+            }}
           />
         </div>
 
@@ -574,6 +627,12 @@ export default function ArmLab() {
             )}
             {status.kind === "floor" && <li className={styles.danger}>⛔ 팔이 바닥에 닿아서 갈 수 없는 위치예요</li>}
             {transitioning && <li className={styles.info}>🔄 반대편으로 넘어가며 자세를 바꾸는 중</li>}
+            {busy && (
+              <li className={styles.info}>
+                {pb.status === "playing" ? "▶ 프로그램 재생 중" : "⏸ 일시정지"}
+                {pb.active !== null && ` — P${pb.active + 1}`} · 손 조작은 잠겨 있어요
+              </li>
+            )}
             {status.kind === "ok" && mode !== "free" && tilt > TILT_NOTICE && (
               <li className={styles.warn}>
                 ↘ 여기서는 {mode === "down" ? "수직으로" : "그 각도로"} 잡을 수 없어 {toDeg(tilt).toFixed(0)}° 기울였어요

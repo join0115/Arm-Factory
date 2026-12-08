@@ -141,3 +141,59 @@
     transition: background 0.12s;
   }
 }
+
+/* 재생 중 향하는 줄: 왼쪽 굵은 선 — 산업용 펜던트의 '현재 실행 줄' 커서처럼 */
+.lineActive,
+.lineError {
+  composes: line;
+  margin-left: -10px;
+  padding-left: 7px;
+}
+
+.lineActive {
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.lineError {
+  border-left: 3px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger);
+}
+
+.transport {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr 1fr;
+  gap: 4px;
+}
+
+.transport button {
+  padding: 8px 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.transport button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.transport .primary {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 600;
+}
+
+.transport .toggleOn {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}

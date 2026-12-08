@@ -6,6 +6,7 @@ import {
   DEFAULT_LIMITS,
   advance,
   compileProgram,
+  describeFailure,
   movePoint,
   parseProgram,
   poseAt,
@@ -222,5 +223,35 @@ describe("movePoint — 목록 순서 바꾸기", () => {
     expect(movePoint(list, 2, 1)).toEqual([p, q, r]);
     expect(movePoint(list, 0, 1)).not.toBe(list);
     expect(list).toEqual([p, q, r]);
+  });
+});
+
+describe("describeFailure — 재생 거부 이유를 사람이 읽는 문장으로", () => {
+  it("구간 중간에서 막히면 어느 포인트로 가는 어떤 이동의 몇 % 지점인지", () => {
+    const points = [A, pt(B.q, { motion: "LIN" })];
+    expect(describeFailure({ index: 1, reason: "joint_limit", at: 0.487 }, points)).toBe(
+      "P2로 가는 직선 이동 49% 지점에서 관절 회전 범위를 넘어요",
+    );
+    expect(describeFailure({ index: 0, reason: "floor", at: 0.5 }, points)).toBe(
+      "P1로 가는 관절 이동 50% 지점에서 팔이 바닥에 닿아요",
+    );
+  });
+
+  it("포인트 자체가 문제면(at = 1) 그 위치를 말함", () => {
+    expect(describeFailure({ index: 2, reason: "unreachable", at: 1 }, [A, B, C])).toBe("P3 위치에 팔이 닿지 않아요");
+  });
+
+  it("급한 자세 변화(jump)는 특이점 근처라고 안내", () => {
+    expect(describeFailure({ index: 0, reason: "jump", at: 0.3 }, [pt(A.q, { motion: "LIN" })])).toBe(
+      "P1로 가는 직선 이동 30% 지점에서 관절이 갑자기 크게 돌아야 해요 (특이점 근처)",
+    );
+  });
+});
+
+describe("describeFailure — 한국어 조사", () => {
+  it("숫자 읽기에 받침이 있으면(0·3·6: 영·삼·육) '으로', 아니면 '로'", () => {
+    const many = Array.from({ length: 10 }, () => pt(A.q));
+    const say = (i: number) => describeFailure({ index: i, reason: "floor", at: 0.5 }, many).split(" ")[0];
+    expect([0, 1, 2, 3, 5, 6, 9].map(say)).toEqual(["P1로", "P2로", "P3으로", "P4로", "P6으로", "P7로", "P10으로"]);
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { type TeachPoint, movePoint } from "@/lib/robotics/program";
+import type { PlayStatus } from "./usePlayback";
 import type { StorageNotice } from "./useTeachProgram";
 import styles from "./TeachPendant.module.css";
 
@@ -11,14 +12,25 @@ interface Props {
   onChange: (next: TeachPoint[]) => void;
   onSaveCurrent: () => void;
   notice: StorageNotice;
-  locked?: boolean; // 재생 중에는 편집 잠금
+  playback: {
+    status: PlayStatus;
+    active: number | null; // 지금 향하는 포인트
+    error: { index: number; text: string } | null; // 재생 전 검사에서 막힌 포인트
+    loop: boolean;
+    onPlay: () => void;
+    onPause: () => void;
+    onStep: () => void;
+    onStop: () => void;
+    onToggleLoop: () => void;
+  };
 }
 
 /**
  * 티칭 펜던트 — 저장한 위치를 '로봇 프로그램 줄'처럼 보여준다.
  * 한 줄 = 한 동작: P1 으로 [PTP/LIN] 방식, [속도 %] 로 가서, 도착하면 그리퍼 [열림/닫힘]
  */
-export default function TeachPendant({ points, onChange, onSaveCurrent, notice, locked = false }: Props) {
+export default function TeachPendant({ points, onChange, onSaveCurrent, notice, playback: pb }: Props) {
+  const locked = pb.status !== "idle"; // 재생·일시정지 중에는 편집 잠금 (미리 계산한 경로가 달라지지 않게)
   const update = (i: number, patch: Partial<TeachPoint>) =>
     onChange(points.map((p, k) => (k === i ? { ...p, ...patch } : p)));
 
@@ -48,7 +60,11 @@ export default function TeachPendant({ points, onChange, onSaveCurrent, notice, 
           {points.map((p, i) => {
             const name = `P${i + 1}`;
             return (
-              <li key={p.id} className={styles.line}>
+              <li
+                key={p.id}
+                className={pb.error?.index === i ? styles.lineError : pb.active === i ? styles.lineActive : styles.line}
+                aria-current={pb.active === i ? "step" : undefined}
+              >
                 <span className={styles.name}>{name}</span>
 
                 <button
@@ -111,6 +127,41 @@ export default function TeachPendant({ points, onChange, onSaveCurrent, notice, 
             );
           })}
         </ol>
+      )}
+
+      {pb.error && (
+        <p className={styles.error} role="alert">
+          ⛔ {pb.error.text}
+        </p>
+      )}
+
+      {points.length > 0 && (
+        <div className={styles.transport} role="group" aria-label="재생 조작">
+          {pb.status === "playing" ? (
+            <button className={styles.primary} onClick={pb.onPause}>
+              ⏸ 일시정지
+            </button>
+          ) : (
+            <button className={styles.primary} onClick={pb.onPlay}>
+              ▶ {pb.status === "paused" ? "이어서" : "재생"}
+            </button>
+          )}
+          <button onClick={pb.onStep} disabled={pb.status === "playing"} title="다음 포인트까지 가서 멈춤">
+            ⏭ 한 단계
+          </button>
+          <button onClick={pb.onStop} disabled={pb.status === "idle"} title="재생을 끝내고 편집으로 (팔은 그 자리에)">
+            ⏹ 정지
+          </button>
+          <button
+            className={pb.loop ? styles.toggleOn : undefined}
+            onClick={pb.onToggleLoop}
+            disabled={locked}
+            aria-pressed={pb.loop}
+            title="마지막 포인트 다음 P1부터 계속"
+          >
+            🔁 반복
+          </button>
+        </div>
       )}
     </div>
   );

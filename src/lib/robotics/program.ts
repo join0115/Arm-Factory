@@ -246,3 +246,25 @@ export function movePoint(points: TeachPoint[], i: number, dir: -1 | 1): TeachPo
   [next[i], next[j]] = [next[j], next[i]];
   return next;
 }
+
+// ── 재생 거부 안내 문장 ──────────────────────────
+
+const REASON_TEXT: Record<LinFail, { path: string; point: string }> = {
+  unreachable: { path: "팔이 닿지 않아요", point: "에 팔이 닿지 않아요" },
+  joint_limit: { path: "관절 회전 범위를 넘어요", point: "는 관절 회전 범위 밖이에요" },
+  floor: { path: "팔이 바닥에 닿아요", point: "는 팔이 바닥 아래로 내려가요" },
+  jump: { path: "관절이 갑자기 크게 돌아야 해요 (특이점 근처)", point: "에서 관절이 갑자기 크게 돌아야 해요" },
+};
+
+/** 'P3' 뒤의 방향 조사: 숫자를 읽었을 때 받침이 있으면(영·삼·육·십) '으로', 아니면 '로' (일·칠·팔은 ㄹ 받침이라 '로') */
+function toward(n: number): string {
+  return [0, 3, 6].includes(n % 10) ? "으로" : "로";
+}
+
+export function describeFailure(f: { index: number; reason: LinFail; at: number }, points: TeachPoint[]): string {
+  const n = f.index + 1;
+  const text = REASON_TEXT[f.reason];
+  if (f.at >= 1) return `P${n} 위치${text.point}`;
+  const motion = points[f.index]?.motion === "LIN" ? "직선 이동" : "관절 이동";
+  return `P${n}${toward(n)} 가는 ${motion} ${Math.round(f.at * 100)}% 지점에서 ${text.path}`;
+}
