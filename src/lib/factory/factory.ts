@@ -7,25 +7,9 @@
  * 모든 이동은 2주차 궤적 계획(compileProgram: PTP·LIN·사다리꼴, 바닥·관절 제한 미리 검사)을 그대로 쓰고,
  * 고정 위치 사이 경로라서 공장을 만들 때 한 번만 계산·검사한다 (불가능하면 만들지 않음).
  */
-import {
-  type Joints,
-  type Vec2,
-  DEFAULT_ARM as ARM,
-  PHI_DOWN,
-  inverseKinematics,
-  jointPositions,
-} from "../robotics/kinematics";
-import {
-  type Compiled,
-  type Gripper,
-  type MotionType,
-  type PlayState,
-  DEFAULT_LIMITS,
-  advance,
-  compileProgram,
-  describeFailure,
-  poseAt,
-} from "../robotics/program";
+import type { Joints, Vec2 } from "../robotics/kinematics";
+import { type Compiled, type Gripper, type PlayState, advance, poseAt } from "../robotics/program";
+import { endOf, planMove, solveDown } from "../robotics/cell";
 import { DEFAULT_LINE, type LineState, type Part, createLine, partAtSensor, pickAtSensor, stepLine } from "./line";
 import { type CameraConfig, DEFAULT_CAMERA, type Image, type InspectResult, type Verdict, captureImage, inspect } from "./vision";
 
@@ -86,19 +70,8 @@ interface Motions {
 
 // ── 고정 위치·경로 미리 계산 ───────────────────────
 
-/**
- * 고정 위치의 관절 각도: 그리퍼 수직 자세의 두 해(팔꿈치 위/아래 굽힘) 중 **팔꿈치가 더 높은 해**.
- * '홈에 가까운 해'로 고르면 왼쪽 상자 위에서 팔이 바닥에 눕고 손목이 180° 접혔다 (스크린샷 2).
- */
 function solvePoses(): Record<PoseName, Joints> {
-  const solve = (name: PoseName): Joints => {
-    const sols = (["up", "down"] as const)
-      .map((b) => inverseKinematics(ARM, { ...POSES[name], phi: PHI_DOWN }, b))
-      .filter((r): r is { ok: true; q: Joints } => r.ok);
-    if (sols.length === 0) throw new Error(`공장 위치 '${name}' 에 그리퍼를 수직으로 둘 수 없어요`);
-    const elbowY = (q: Joints) => jointPositions(ARM, q)[1].y;
-    return sols.reduce((best, r) => (elbowY(r.q) > elbowY(best.q) ? r : best)).q;
-  };
+  const solve = (name: PoseName) => solveDown(POSES[name], `공장 ${name}`);
   return {
     home: solve("home"),
     abovePick: solve("abovePick"),
@@ -108,14 +81,7 @@ function solvePoses(): Record<PoseName, Joints> {
   };
 }
 
-function plan(from: Joints, to: Joints, motion: MotionType, speed = 100): Compiled {
-  const points = [{ id: "cell", q: to, motion, speed, gripper: "open" as const }];
-  const r = compileProgram(ARM, from, points, DEFAULT_LIMITS, false);
-  if (!r.ok) throw new Error(`공장 경로를 만들 수 없어요: ${describeFailure(r, points)}`);
-  return r.program;
-}
-
-const endOf = (p: Compiled): Joints => poseAt(p, { seg: 0, t: p.segments[0].duration }).q;
+const plan = planMove;
 
 function planMotions(P: Record<PoseName, Joints>): Motions {
   const approach = plan(P.home, P.abovePick, "PTP");
