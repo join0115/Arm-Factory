@@ -5,6 +5,8 @@ import { rand } from "../factory/line";
 import { type CraneConfig, DEFAULT_CRANE, type PitItem } from "./crane";
 
 export type DollKind = "common" | "uncommon" | "rare";
+/** 불량: 눈 하나 없음 / 테두리 오른쪽 위가 파임(실밥 터짐). 자세히 보면 보이는 크기 */
+export type Defect = "none" | "eye" | "tear";
 
 export interface Prize {
   kind: DollKind;
@@ -28,14 +30,25 @@ export const PIT_COUNT = 7; // 더미에 늘 있는 인형 수
 
 export interface Doll extends PitItem {
   kind: DollKind;
+  defect: Defect;
 }
 
-/** 인형 하나 (종류는 나오는 비율대로) */
-export function generateDoll(rng: number, id: number, x: number): { doll: Doll; rng: number } {
-  const [u, next] = rand(rng);
+/**
+ * 인형 하나 (종류는 나오는 비율대로).
+ * defectRate > 0 일 때만 난수를 한 번 더 써서 불량을 정함 → 0(기본, /crane)이면 예전과 같은 난수 흐름
+ */
+export function generateDoll(rng: number, id: number, x: number, defectRate = 0): { doll: Doll; rng: number } {
+  const [u, afterKind] = rand(rng);
+  let next = afterKind;
+  let defect: Defect = "none";
+  if (defectRate > 0) {
+    const [d, afterDefect] = rand(afterKind);
+    next = afterDefect;
+    if (d < defectRate) defect = d < defectRate / 2 ? "eye" : "tear";
+  }
   const kind: DollKind = u < PRIZES.common.chance ? "common" : u < PRIZES.common.chance + PRIZES.uncommon.chance ? "uncommon" : "rare";
   const p = PRIZES[kind];
-  return { doll: { id, kind, x, w: p.w, h: p.h, grip: p.grip }, rng: next };
+  return { doll: { id, kind, defect, x, w: p.w, h: p.h, grip: p.grip }, rng: next };
 }
 
 /** 더미의 빈 구간들 [왼쪽, 오른쪽] */
@@ -75,12 +88,13 @@ export function fillPit(
   rng: number,
   nextId: number,
   cfg: CraneConfig = DEFAULT_CRANE,
+  defectRate = 0,
 ): { pit: PitItem[]; rng: number; nextId: number } {
   let out = [...pit];
   let r = rng >>> 0 || 1;
   let id = nextId;
   while (out.length < PIT_COUNT) {
-    const g = generateDoll(r, id, 0);
+    const g = generateDoll(r, id, 0, defectRate);
     r = g.rng;
     const all = gaps(out, cfg);
     const gi = all.reduce((best, cur, i) => (cur[1] - cur[0] > all[best][1] - all[best][0] ? i : best), 0);

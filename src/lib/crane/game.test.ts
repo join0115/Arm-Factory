@@ -123,3 +123,35 @@ describe("판 끝", () => {
     expect(playAll(8)).toEqual(playAll(8));
   });
 });
+
+describe("불량이 섞인 판 (통합 라인용)", () => {
+  it("createGame(seed, 0.2): defects 맵이 더미 전체를 덮고, 뽑힌 인형에 defect 가 실림", () => {
+    let g = createGame(5, 0.2);
+    const covered = (s: GameState) => s.crane.pit.every((d) => s.defects[d.id] !== undefined);
+    expect(covered(g)).toBe(true);
+    for (let i = 0; i < ATTEMPTS; i++) {
+      g = playAttempt(g);
+      expect(covered(g)).toBe(true);
+    }
+    expect(g.caught.length).toBeGreaterThan(0);
+    for (const c of g.caught) expect(c.defect).toBe(g.defects[c.id]);
+  });
+
+  it("시드 30개 판 전체에서 더미에 나온 불량 비율이 0.2 근처 (0.12~0.28)", () => {
+    let bad = 0, total = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      let g = createGame(seed, 0.2);
+      for (let i = 0; i < 3; i++) g = playAttempt(g);
+      const all = Object.values(g.defects);
+      total += all.length;
+      bad += all.filter((d) => d !== "none").length;
+    }
+    expect(bad / total).toBeGreaterThan(0.12);
+    expect(bad / total).toBeLessThan(0.28);
+  });
+
+  it("기본(불량 0) 판의 뽑힌 인형은 모두 none", () => {
+    const g = playAll(3);
+    for (const c of g.caught) expect(c.defect).toBe("none");
+  });
+});

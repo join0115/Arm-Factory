@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRANE as C } from "./crane";
-import { type DollKind, PIT_COUNT, PRIZES, fillPit, generateDoll } from "./prizes";
+import { type Doll, type DollKind, PIT_COUNT, PRIZES, fillPit, generateDoll } from "./prizes";
 
 describe("인형 3종", () => {
   it("일반 1점 / 보통 3점 / 희귀 5점, 희귀할수록 작고 잘 안 잡힘", () => {
@@ -82,6 +82,48 @@ describe("fillPit — 빈자리가 잘게 쪼개져도 항상 채워짐", () => 
         const xs = [...r.pit].sort((a, b) => a.x - b.x);
         for (let i = 1; i < xs.length; i++) expect(xs[i].x - xs[i - 1].x).toBeGreaterThanOrEqual((xs[i].w + xs[i - 1].w) / 2 - 1e-9);
       }
+    }
+  });
+});
+
+describe("불량 인형 (통합 라인에서만)", () => {
+  it("불량 비율 0(기본)이면 모두 none, 같은 시드의 더미는 불량 기능을 넣기 전과 똑같음", () => {
+    const f = fillPit([], 42, 1);
+    // 불량 기능을 넣기 전 코드로 기록한 시드 42 결과
+    expect({ pit: f.pit.map((d) => [d.id, (d as Doll).kind, +d.x.toFixed(6)]), rng: f.rng, nextId: f.nextId }).toEqual({
+      pit: [
+        [5, "uncommon", 0.547255], [3, "common", 0.630493], [7, "uncommon", 0.707818], [1, "uncommon", 0.786038],
+        [4, "common", 0.885336], [2, "uncommon", 0.977026], [6, "common", 1.057902],
+      ],
+      rng: 4167084944,
+      nextId: 8,
+    });
+    expect(fillPit([], 42, 1, C, 0)).toEqual(f);
+    expect((f.pit as Doll[]).every((d) => d.defect === "none")).toBe(true);
+  });
+
+  it("불량 비율 0.2: 인형 5000개 중 불량 17~23%, 눈 빠짐·찢김이 각각 불량의 40~60%", () => {
+    let rng = 7;
+    const n = { none: 0, eye: 0, tear: 0 };
+    for (let i = 0; i < 5000; i++) {
+      const g = generateDoll(rng, i, 0, 0.2);
+      rng = g.rng;
+      n[g.doll.defect]++;
+    }
+    const bad = n.eye + n.tear;
+    expect(bad / 5000).toBeGreaterThan(0.17);
+    expect(bad / 5000).toBeLessThan(0.23);
+    expect(n.eye / bad).toBeGreaterThan(0.4);
+    expect(n.eye / bad).toBeLessThan(0.6);
+  });
+
+  it("불량이어도 종류 비율·크기·잡히는 정도는 정상과 같음", () => {
+    let rng = 11;
+    for (let i = 0; i < 300; i++) {
+      const g = generateDoll(rng, i, 0, 0.5);
+      rng = g.rng;
+      const p = PRIZES[g.doll.kind];
+      expect([g.doll.w, g.doll.h, g.doll.grip]).toEqual([p.w, p.h, p.grip]);
     }
   });
 });
