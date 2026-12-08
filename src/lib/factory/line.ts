@@ -53,7 +53,7 @@ export interface LineState {
 
 // ── 난수 (mulberry32: 작고 빠른 시드 난수) ─────────────
 
-function rand(state: number): [number, number] {
+export function rand(state: number): [number, number] {
   const s = (state + 0x6d2b79f5) >>> 0;
   let t = s;
   t = Math.imul(t ^ (t >>> 15), t | 1);
