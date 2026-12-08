@@ -12,8 +12,8 @@ import {
   type Vec2,
   DEFAULT_ARM as ARM,
   PHI_DOWN,
-  deg,
-  inverseKinematicsFixedOrientation,
+  inverseKinematics,
+  jointPositions,
 } from "../robotics/kinematics";
 import {
   type Compiled,
@@ -86,17 +86,26 @@ interface Motions {
 
 // ── 고정 위치·경로 미리 계산 ───────────────────────
 
+/**
+ * 고정 위치의 관절 각도: 그리퍼 수직 자세의 두 해(팔꿈치 위/아래 굽힘) 중 **팔꿈치가 더 높은 해**.
+ * '홈에 가까운 해'로 고르면 왼쪽 상자 위에서 팔이 바닥에 눕고 손목이 180° 접혔다 (스크린샷 2).
+ */
 function solvePoses(): Record<PoseName, Joints> {
-  const ref: Joints = [deg(70), deg(-100), deg(-60)];
-  const solve = (name: PoseName, near: Joints): Joints => {
-    const r = inverseKinematicsFixedOrientation(ARM, POSES[name], PHI_DOWN, near);
-    if (!r.ok) throw new Error(`공장 위치 '${name}' 에 그리퍼를 수직으로 둘 수 없어요 (${r.reason})`);
-    return r.q;
+  const solve = (name: PoseName): Joints => {
+    const sols = (["up", "down"] as const)
+      .map((b) => inverseKinematics(ARM, { ...POSES[name], phi: PHI_DOWN }, b))
+      .filter((r): r is { ok: true; q: Joints } => r.ok);
+    if (sols.length === 0) throw new Error(`공장 위치 '${name}' 에 그리퍼를 수직으로 둘 수 없어요`);
+    const elbowY = (q: Joints) => jointPositions(ARM, q)[1].y;
+    return sols.reduce((best, r) => (elbowY(r.q) > elbowY(best.q) ? r : best)).q;
   };
-  const home = solve("home", ref);
-  const abovePick = solve("abovePick", home);
-  const pick = solve("pick", abovePick);
-  return { home, abovePick, pick, aboveOk: solve("aboveOk", home), aboveNg: solve("aboveNg", home) };
+  return {
+    home: solve("home"),
+    abovePick: solve("abovePick"),
+    pick: solve("pick"),
+    aboveOk: solve("aboveOk"),
+    aboveNg: solve("aboveNg"),
+  };
 }
 
 function plan(from: Joints, to: Joints, motion: MotionType, speed = 100): Compiled {
@@ -220,4 +229,19 @@ export function stepFactory(state: FactoryState, dt: number): FactoryState {
   }
 
   return { ...state, time, line, camRng, inspections, lastShot, cell, bins, stats };
+}
+
+// ── 화면 한 프레임 ─────────────────────────────────
+
+const MAX_FRAME_DT = 0.1; // 탭을 비웠다 돌아오면 한 프레임 간격이 몇 초 → 순간이동하지 않게 상한
+const MAX_STEP = 1 / 60; // 계산 한 번의 최대 시간 (배속이 커도 이 간격으로 잘게)
+
+/** 화면에서 realDt 초가 흘렀을 때: 배속만큼 시뮬레이션 시간을 진행 (1/60초 이하로 나눠서) */
+export function runFactory(state: FactoryState, realDt: number, speed: number): FactoryState {
+  const total = Math.min(realDt, MAX_FRAME_DT) * speed;
+  if (!(total > 0)) return state;
+  const n = Math.ceil(total / MAX_STEP - 1e-9);
+  let s = state;
+  for (let i = 0; i < n; i++) s = stepFactory(s, total / n);
+  return s;
 }

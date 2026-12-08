@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ARM as ARM, PHI_DOWN, forwardKinematics, normalizeAngle } from "../robotics/kinematics";
+import {
+  DEFAULT_ARM as ARM,
+  PHI_DOWN,
+  forwardKinematics,
+  inverseKinematics,
+  jointPositions,
+  normalizeAngle,
+  toDeg,
+} from "../robotics/kinematics";
 import { DEFAULT_LINE, partAtSensor } from "./line";
+import { poseAt } from "../robotics/program";
 import { DEFAULT_CAMERA } from "./vision";
-import { type FactoryState, type Phase, POSES, createFactory, stepFactory } from "./factory";
+import { type FactoryState, type Phase, POSES, createFactory, runFactory, stepFactory } from "./factory";
 
 const DT = 1 / 60;
 
@@ -24,6 +33,33 @@ describe("createFactory — 고정 위치와 경로를 미리 계산·검사", (
       expect(p.x, name).toBeCloseTo(pose.x, 6);
       expect(p.y, name).toBeCloseTo(pose.y, 6);
       expect(Math.abs(normalizeAngle(p.phi - PHI_DOWN)), name).toBeLessThan(1e-6);
+    }
+  });
+
+  it("고정 위치는 팔꿈치가 가장 높은 자세 — 팔이 바닥에 눕거나 손목이 접히지 않게 (스크린샷 2: 정상 상자 위에서 팔꿈치 5cm, 손목 181°)", () => {
+    const f = createFactory(1);
+    for (const [name, pose] of Object.entries(POSES)) {
+      const chosen = f.poses[name as keyof typeof POSES];
+      const elbowY = jointPositions(ARM, chosen)[1].y;
+      for (const b of ["up", "down"] as const) {
+        const r = inverseKinematics(ARM, { ...pose, phi: PHI_DOWN }, b);
+        if (r.ok) expect(elbowY, name).toBeGreaterThanOrEqual(jointPositions(ARM, r.q)[1].y - 1e-9);
+      }
+      expect(Math.abs(toDeg(normalizeAngle(chosen[2]))), `${name} 손목 꺾임`).toBeLessThanOrEqual(150);
+    }
+  });
+
+  it("모든 경로 내내 팔꿈치 15cm 이상·손목 꺾임 150° 이하, 옮기는 중엔 그리퍼가 상자 테두리보다 높음", () => {
+    const f = createFactory(1);
+    for (const [name, prog] of Object.entries(f.motions)) {
+      const T = prog.segments[0].duration;
+      for (let i = 0; i <= 100; i++) {
+        const q = poseAt(prog, { seg: 0, t: (T * i) / 100 }).q;
+        expect(jointPositions(ARM, q)[1].y, `${name} 팔꿈치`).toBeGreaterThanOrEqual(0.15);
+        expect(Math.abs(toDeg(normalizeAngle(q[2]))), `${name} 손목`).toBeLessThanOrEqual(150);
+        if (name.startsWith("move") || name.startsWith("return"))
+          expect(forwardKinematics(ARM, q).y, `${name} 그리퍼`).toBeGreaterThan(0.1);
+      }
     }
   });
 
@@ -116,5 +152,39 @@ describe("분류 결과", () => {
     const b = run(createFactory(9), 120);
     expect(a.stats).toEqual(b.stats);
     expect(a.cell.q).toEqual(b.cell.q);
+  });
+});
+
+describe("runFactory — 화면 한 프레임만큼 진행 (배속·잘게 나누기)", () => {
+  it("배속 4×, 0.1초 → 시뮬레이션 0.4초, 한 번에 1/60초를 넘지 않게 나눠 진행", () => {
+    const s0 = createFactory(10);
+    const r = runFactory(s0, 0.1, 4);
+    expect(r.time).toBeCloseTo(0.4, 9);
+    // 같은 결과 = 0.4초를 24번(1/60 이하)으로 나눠 직접 진행한 것
+    let m = s0;
+    for (let i = 0; i < 24; i++) m = stepFactory(m, 0.4 / 24);
+    expect(r.cell.q).toEqual(m.cell.q);
+    expect(r.line.parts).toEqual(m.line.parts);
+  });
+
+  it("탭을 오래 비웠다 돌아와도(5초) 한 프레임은 최대 0.1초 × 배속만 진행 — 순간이동 없음", () => {
+    expect(runFactory(createFactory(11), 5, 1).time).toBeCloseTo(0.1, 9);
+    expect(runFactory(createFactory(11), 5, 2).time).toBeCloseTo(0.2, 9);
+  });
+
+  it("시간이 0 이하면 그대로", () => {
+    const s0 = createFactory(12);
+    expect(runFactory(s0, 0, 4)).toBe(s0);
+    expect(runFactory(s0, -1, 1)).toBe(s0);
+  });
+
+  it("배속을 바꿔도 같은 시뮬레이션 시간이면 결과가 거의 같음 (빨리 감기일 뿐)", () => {
+    let a = createFactory(13);
+    let b = createFactory(13);
+    for (let i = 0; i < 600; i++) a = runFactory(a, 1 / 60, 1); // 10초
+    for (let i = 0; i < 150; i++) b = runFactory(b, 1 / 60, 4); // 10초
+    expect(b.time).toBeCloseTo(a.time, 6);
+    expect(b.cell.phase).toBe(a.cell.phase);
+    expect(b.line.parts.map((p) => p.id)).toEqual(a.line.parts.map((p) => p.id));
   });
 });

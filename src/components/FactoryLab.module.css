@@ -1,0 +1,101 @@
+.lab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.canvasWrap {
+  min-width: 0;
+}
+
+.canvas {
+  display: block;
+  max-width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  /* 공장 전용 그림 색 (캔버스가 getComputedStyle 로 읽음) */
+  --belt: #3a3f48;
+  --belt-mark: #6b7280;
+  --roller: #9aa3af;
+  --bin: #64748b;
+  --sensor-on: #c2410c;
+  --camera: #334155;
+  --camera-cone: rgba(37, 99, 235, 0.1);
+  --camera-flash: rgba(37, 99, 235, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  .canvas {
+    --belt: #2a303a;
+    --belt-mark: #4b5563;
+    --roller: #64748b;
+    --bin: #94a3b8;
+    --sensor-on: #fb923c;
+    --camera: #cbd5e1;
+    --camera-cone: rgba(96, 165, 250, 0.1);
+    --camera-flash: rgba(96, 165, 250, 0.3);
+  }
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.controls button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.controls button:hover {
+  border-color: var(--accent);
+}
+
+.controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.controls .primary {
+  min-width: 112px;
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 600;
+}
+
+.speed {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.speed button {
+  padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed .on {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.clock {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+}
