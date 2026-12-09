@@ -51,3 +51,6 @@ next-env.d.ts
 *.bak
 # 디버그용 임시 시뮬레이션
 tmp/
+
+# 설계 시안(브레인스토밍) 임시 파일
+.superpowers/
