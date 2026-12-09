@@ -5,10 +5,10 @@ import { type FactoryState, GRIP_TIME, RELEASE_TIME } from "@/lib/factory/factor
 import { PHASES, maskOutline, phaseIndex, summarize } from "@/lib/factory/display";
 import type { Part } from "@/lib/factory/line";
 import { DEFAULT_INSPECT, IMAGE_SIZE, type Verdict, hueDistance } from "@/lib/factory/vision";
+import { VERDICT_LABEL } from "@/lib/factory/simStatus";
 import styles from "./FactoryCards.module.css";
 
 const ZOOM = 6; // 32px → 192px
-const VERDICT_LABEL: Record<Verdict, string> = { ok: "정상", chipped: "깨짐", color: "색 불량" };
 
 /** 부품의 실제 상태 (화면에서 오판을 보여주는 용도 — 판정에는 쓰지 않음) */
 function findPart(fs: FactoryState, id: number): Part | undefined {
@@ -19,42 +19,76 @@ function findPart(fs: FactoryState, id: number): Part | undefined {
   );
 }
 
+type Shot = NonNullable<FactoryState["lastShot"]>;
+
+/** 촬영 이미지(32×32)를 zoom 배로 그리기, outline: 검사가 부품으로 본 영역 테두리 */
+function drawShot(canvas: HTMLCanvasElement, shot: Shot, zoom: number, outline: boolean) {
+  const dpr = window.devicePixelRatio || 1;
+  const size = IMAGE_SIZE * zoom;
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const d = shot.image.data;
+  for (let y = 0; y < IMAGE_SIZE; y++) {
+    for (let x = 0; x < IMAGE_SIZE; x++) {
+      const i = (y * IMAGE_SIZE + x) * 3;
+      ctx.fillStyle = `rgb(${d[i]} ${d[i + 1]} ${d[i + 2]})`;
+      ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
+    }
+  }
+  if (!outline) return;
+  const segs = maskOutline(shot.result.mask, IMAGE_SIZE, IMAGE_SIZE);
+  // 어떤 색 위에서도 보이게: 검은 굵은 선 위에 흰 가는 선
+  for (const [w, color] of [[3, "rgba(0,0,0,0.75)"], [1.5, "#ffffff"]] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.lineCap = "square";
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2] of segs) {
+      ctx.moveTo(x1 * zoom, y1 * zoom);
+      ctx.lineTo(x2 * zoom, y2 * zoom);
+    }
+    ctx.stroke();
+  }
+}
+
+/** 시뮬레이터 왼쪽 아래 작은 창: 마지막 촬영 + 판정 한 줄 */
+export function FactoryVisionThumb({ fs, className, okClass, ngClass }: { fs: FactoryState; className: string; okClass: string; ngClass: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const shot = fs.lastShot;
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    if (shot) drawShot(c, shot, 4.5, true);
+    else {
+      const ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#1a1c22";
+        ctx.fillRect(0, 0, c.width, c.height);
+      }
+    }
+  }, [shot]);
+  const v = shot?.result.verdict;
+  return (
+    <div className={className}>
+      <h4>📷 비전 카메라 ({IMAGE_SIZE}×{IMAGE_SIZE})</h4>
+      <canvas ref={canvasRef} width={144} height={144} style={{ width: 144, height: 144 }} aria-hidden="true" />
+      <p className={v === undefined ? undefined : v === "ok" ? okClass : ngClass}>
+        {shot ? `${v === "ok" ? "✓" : "✕"} ${VERDICT_LABEL[v!]} (부품 #${shot.partId})` : "아직 촬영 전"}
+      </p>
+    </div>
+  );
+}
+
 export function CameraCard({ fs }: { fs: FactoryState }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shot = fs.lastShot;
 
   // 촬영 이미지를 픽셀 그대로 확대 + 검사가 '부품'으로 본 영역 테두리
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !shot) return;
-    const dpr = window.devicePixelRatio || 1;
-    const size = IMAGE_SIZE * ZOOM;
-    canvas.width = size * dpr;
-    canvas.height = size * dpr;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const d = shot.image.data;
-    for (let y = 0; y < IMAGE_SIZE; y++) {
-      for (let x = 0; x < IMAGE_SIZE; x++) {
-        const i = (y * IMAGE_SIZE + x) * 3;
-        ctx.fillStyle = `rgb(${d[i]} ${d[i + 1]} ${d[i + 2]})`;
-        ctx.fillRect(x * ZOOM, y * ZOOM, ZOOM, ZOOM);
-      }
-    }
-    const segs = maskOutline(shot.result.mask, IMAGE_SIZE, IMAGE_SIZE);
-    // 어떤 색 위에서도 보이게: 검은 굵은 선 위에 흰 가는 선
-    for (const [w, color] of [[3, "rgba(0,0,0,0.75)"], [1.5, "#ffffff"]] as const) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = w;
-      ctx.lineCap = "square";
-      ctx.beginPath();
-      for (const [x1, y1, x2, y2] of segs) {
-        ctx.moveTo(x1 * ZOOM, y1 * ZOOM);
-        ctx.lineTo(x2 * ZOOM, y2 * ZOOM);
-      }
-      ctx.stroke();
-    }
+    if (canvasRef.current && shot) drawShot(canvasRef.current, shot, ZOOM, true);
   }, [shot]);
 
   if (!shot) {

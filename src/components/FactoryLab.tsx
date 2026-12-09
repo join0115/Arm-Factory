@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_ARM as ARM, forwardKinematics, jointPositions } from "@/lib/robotics/kinematics";
 import { type View, fitView, worldToScreen } from "@/lib/robotics/view";
 import { type FactoryState, POSES, createFactory, runFactory, setCameraNoise } from "@/lib/factory/factory";
 import { DEFAULT_CAMERA } from "@/lib/factory/vision";
 import { DEFAULT_LINE as LINE, type Part } from "@/lib/factory/line";
-import { CameraCard, RobotCard, StatsCard } from "./FactoryCards";
-import cardStyles from "./FactoryCards.module.css";
+import { CameraCard, FactoryVisionThumb, RobotCard, StatsCard } from "./FactoryCards";
+import SimulatorShell from "./sim/SimulatorShell";
+import sim from "./sim/SimPanel.module.css";
+import Scene3D from "./three/Scene3D";
+import { factoryChips } from "@/lib/factory/simStatus";
 import styles from "./FactoryLab.module.css";
 
 const SEED = 2026; // 고정 시드 → 새로고침해도 같은 부품 순서 (재현 가능)
@@ -21,6 +24,10 @@ const BINS = [
 ];
 const CAMERA_Y = 0.2;
 const FLASH_TIME = 0.25; // 촬영 순간 시야가 밝아지는 시간 (시뮬레이션 초)
+
+const loadFactoryScene = () => import("./three/scenes/factoryScene");
+const VIEW_3D = { target: [0.12, 0.12, 0] as [number, number, number], camera: [0.3, 0.75, 1.45] as [number, number, number] };
+const HINTS = ["왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대"];
 
 function cssVar(el: Element, name: string) {
   return getComputedStyle(el).getPropertyValue(name).trim();
@@ -54,7 +61,8 @@ function drawPart(ctx: CanvasRenderingContext2D, view: View, part: Part, cx: num
 }
 
 export default function FactoryLab() {
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // 2D 보기 칸 (3D/2D 전환으로 다시 생길 수 있음)
+  const [can3d, setCan3d] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [fs, setFs] = useState<FactoryState>(() => createFactory(SEED));
   const [running, setRunning] = useState(false);
@@ -65,22 +73,25 @@ export default function FactoryLab() {
     setFs((s) => setCameraNoise(s, n)); // 다음 촬영부터 적용
   };
   const [size, setSize] = useState({ w: 900, h: 450 });
+  const status = useMemo(() => factoryChips(fs, running), [fs, running]);
+  const fsRef = useRef(fs); // 3D 장면이 매 프레임 읽음
+  useEffect(() => {
+    fsRef.current = fs;
+  }, [fs]);
 
   // 벨트 무늬가 실제 이동 거리만큼 흐르게: 이전 프레임과 같은 부품의 x 차이로 계산
   const beltRef = useRef({ offset: 0, prev: new Map<number, number>() });
   const shotRef = useRef({ id: -1, at: -Infinity });
 
-  // ── 캔버스 크기: 부모 폭에 맞춤 (공장은 가로로 긴 장면) ──
+  // ── 캔버스 크기: 장면 칸을 꽉 채움 ──
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
+    if (!wrapEl) return;
     const ro = new ResizeObserver(([entry]) => {
-      const w = Math.round(entry.contentRect.width);
-      setSize({ w, h: Math.round(Math.min(520, Math.max(240, w * 0.5))) });
+      setSize({ w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height) });
     });
-    ro.observe(el);
+    ro.observe(wrapEl);
     return () => ro.disconnect();
-  }, []);
+  }, [wrapEl]);
 
   // ── 시간 흐르기: 계산은 runFactory(테스트됨), 여기는 화면 시간을 넘겨주기만 ──
   useEffect(() => {
@@ -304,58 +315,94 @@ export default function FactoryLab() {
     setFs(createFactory(SEED, { ...DEFAULT_CAMERA, noise })); // 잡음 설정은 유지
   };
 
+  const view2d = (
+    <div ref={setWrapEl} className={sim.fill}>
+      <canvas
+        ref={canvasRef}
+        className={styles.canvas}
+        style={{ width: size.w, height: size.h }}
+        role="img"
+        aria-label={`공장 라인: 벨트 위 부품 ${fs.line.parts.length}개, 정상 상자 ${fs.bins.ok.length}개, 불량 상자 ${fs.bins.ng.length}개`}
+      />
+    </div>
+  );
+
+  const runTab = (
+    <div className={sim.stack}>
+      <section className={sim.sec} aria-label="조작반">
+        <h3>조작반</h3>
+        <div className={styles.controls}>
+          <button className={styles.primary} onClick={() => setRunning((r) => !r)}>
+            {running ? "⏸ 일시정지" : fs.time > 0 ? "▶ 이어서" : "▶ 시작"}
+          </button>
+          <div className={styles.speed} role="group" aria-label="배속">
+            {SPEEDS.map((s) => (
+              <button key={s} className={s === speed ? styles.on : undefined} aria-pressed={s === speed} onClick={() => setSpeed(s)}>
+                {s}×
+              </button>
+            ))}
+          </div>
+          <label className={styles.noise}>
+            <span>
+              카메라 잡음 <b>{noise}</b>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={40}
+              step={5}
+              value={noise}
+              onChange={(e) => changeNoise(Number(e.target.value))}
+              aria-describedby="noise-help"
+            />
+          </label>
+          <button onClick={reset} disabled={fs.time === 0}>
+            ↺ 처음부터
+          </button>
+          <span className={styles.clock}>라인 가동 {fs.time.toFixed(1)}초</span>
+        </div>
+        <p id="noise-help" className={styles.hint}>
+          {fs.time === 0 && "▶ 시작을 누르면 오른쪽 투입구에서 부품이 들어오기 시작해요. "}
+          카메라 잡음은 다음 촬영부터 적용돼요. 25까지는 거의 항상 맞히고, 30부터는 정상품을 깨짐으로 잘못 거부하는 일이 늘어요.
+        </p>
+      </section>
+    </div>
+  );
+
   return (
     <div className={styles.lab}>
-      <div ref={wrapRef} className={styles.canvasWrap}>
-        <canvas
-          ref={canvasRef}
-          className={styles.canvas}
-          style={{ width: size.w, height: size.h }}
-          role="img"
-          aria-label={`공장 라인: 벨트 위 부품 ${fs.line.parts.length}개, 정상 상자 ${fs.bins.ok.length}개, 불량 상자 ${fs.bins.ng.length}개`}
-        />
-      </div>
-
-      <div className={styles.controls}>
-        <button className={styles.primary} onClick={() => setRunning((r) => !r)}>
-          {running ? "⏸ 일시정지" : fs.time > 0 ? "▶ 이어서" : "▶ 시작"}
-        </button>
-        <div className={styles.speed} role="group" aria-label="배속">
-          {SPEEDS.map((s) => (
-            <button key={s} className={s === speed ? styles.on : undefined} aria-pressed={s === speed} onClick={() => setSpeed(s)}>
-              {s}×
-            </button>
-          ))}
-        </div>
-        <label className={styles.noise}>
-          <span>
-            카메라 잡음 <b>{noise}</b>
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={40}
-            step={5}
-            value={noise}
-            onChange={(e) => changeNoise(Number(e.target.value))}
-            aria-describedby="noise-help"
+      <SimulatorShell
+        chips={status.chips.map((c) => ({
+          id: c.id,
+          tone: c.tone,
+          label: (
+            <>
+              {c.name} <b>{c.value}</b>
+            </>
+          ),
+        }))}
+        chipsSummary={status.summary}
+        can3d={can3d}
+        view2d={view2d}
+        view3d={
+          <Scene3D
+            load={loadFactoryScene}
+            state={() => fsRef.current}
+            view={VIEW_3D}
+            onFail={() => setCan3d(false)}
+            fallback={view2d}
+            ariaLabel="공장 라인 3D 장면. 마우스로 돌려 보고 확대할 수 있어요."
           />
-        </label>
-        <button onClick={reset} disabled={fs.time === 0}>
-          ↺ 처음부터
-        </button>
-        <span className={styles.clock}>라인 가동 {fs.time.toFixed(1)}초</span>
-      </div>
-      <p id="noise-help" className={styles.hint}>
-        {fs.time === 0 && "▶ 시작을 누르면 오른쪽 투입구에서 부품이 들어오기 시작해요. "}
-        카메라 잡음은 다음 촬영부터 적용돼요. 25까지는 거의 항상 맞히고, 30부터는 정상품을 깨짐으로 잘못 거부하는 일이 늘어요.
-      </p>
-
-      <div className={cardStyles.cards}>
-        <CameraCard fs={fs} />
-        <RobotCard fs={fs} />
-        <StatsCard fs={fs} />
-      </div>
+        }
+        inset={<FactoryVisionThumb fs={fs} className={sim.inset} okClass={sim.ok} ngClass={sim.ng} />}
+        hints={HINTS}
+        tabs={[
+          { id: "run", label: "운전", content: runTab },
+          { id: "cam", label: "카메라", content: <CameraCard fs={fs} /> },
+          { id: "robot", label: "로봇 상태", content: <RobotCard fs={fs} /> },
+          { id: "stats", label: "집계", content: <StatsCard fs={fs} /> },
+        ]}
+      />
     </div>
   );
 }
