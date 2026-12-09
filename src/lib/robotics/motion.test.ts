@@ -172,7 +172,8 @@ describe("자세 전환 경로", () => {
     for (let n = 0; n < 200000 && found < 200; n++) {
       const a = randomPose();
       const b = randomPose();
-      if (lowestJoint(a) < 0 || lowestJoint(b) < 0 || !pathHitsFloor(ARM, a, b)) continue;
+      // 고르기: 6° 거친 검사로 뚫는 쌍만 남기고 정밀(0.5°) 검사로 확인 — 안 뚫는 대부분의 쌍을 정밀 검사하면 CI 5초 초과
+      if (lowestJoint(a) < 0 || lowestJoint(b) < 0 || !pathHitsFloor(ARM, a, b, (6 * Math.PI) / 180) || !pathHitsFloor(ARM, a, b)) continue;
       found++;
       const path = transitionPath(ARM, a, b, PHI_DOWN);
       expect(path.length).toBeGreaterThanOrEqual(2); // 경유 1개, 드물게 2개
