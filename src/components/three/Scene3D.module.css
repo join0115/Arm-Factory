@@ -1,0 +1,56 @@
+.wrap,
+.host,
+.labels,
+.fallback {
+  position: absolute;
+  inset: 0;
+}
+
+.labels {
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fallback {
+  z-index: 1;
+}
+
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  will-change: transform;
+}
+
+.ok {
+  background: #13361f;
+  color: #7ee2a0;
+}
+
+.ng {
+  background: #4a1717;
+  color: #ff9a9a;
+}
+
+.info {
+  background: rgba(22, 26, 32, 0.85);
+  color: #e6e9ee;
+  font-weight: 500;
+}
+
+.axis {
+  background: none;
+  border: 0;
+}
+
+.lot {
+  background: #3a2b17;
+  color: #f6c98a;
+  font-weight: 600;
+}
