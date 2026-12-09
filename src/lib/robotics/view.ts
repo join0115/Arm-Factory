@@ -16,9 +16,11 @@ export function fitView(
   world: { minX: number; maxX: number; minY: number; maxY: number },
   margin = 24,
 ): View {
-  const scale = Math.min(
-    (width - 2 * margin) / (world.maxX - world.minX),
-    (height - 2 * margin) / (world.maxY - world.minY),
+  // 화면이 여백보다 작으면 여백도 줄인다 (폭 0 → 배율 0, 절대 음수가 되지 않게: 음수면 캔버스 arc 가 오류)
+  const m = Math.min(margin, width / 4, height / 4);
+  const scale = Math.max(
+    0,
+    Math.min((width - 2 * m) / (world.maxX - world.minX), (height - 2 * m) / (world.maxY - world.minY)),
   );
   // 월드 영역의 가운데가 화면 가운데에 오도록
   const cx = (world.minX + world.maxX) / 2;

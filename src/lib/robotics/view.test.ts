@@ -49,3 +49,15 @@ describe("화면 ↔ 월드 좌표 변환", () => {
     expect(right.x).toBeLessThanOrEqual(360 - 24 + 1e-9);
   });
 });
+
+describe("아주 작은 화면 (오류1: 폭 0 → 배율 음수 → 캔버스 arc 오류)", () => {
+  it("폭·높이가 여백보다 작아도 배율은 음수가 아니다", () => {
+    for (const [w, h] of [[0, 0], [0, 300], [10, 300], [800, 10], [47, 47]]) {
+      expect(fitView(w, h, WORLD).scale).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("작은 화면(40px)에서도 그릴 공간이 남는다 (여백이 화면을 다 먹지 않음)", () => {
+    expect(fitView(40, 40, WORLD).scale).toBeGreaterThan(0);
+  });
+});
