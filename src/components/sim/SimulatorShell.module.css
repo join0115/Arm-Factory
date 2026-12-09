@@ -1,0 +1,194 @@
+/* 시뮬레이터 색: 사이트 밝은/어두운 모드와 상관없이 같은 어두운 색 (시안 값) */
+.shell {
+  --sim-bg: #0f1216;
+  --sim-panel: #161a20;
+  --sim-panel2: #1c2128;
+  --sim-line: #2a313a;
+  --sim-text: #e6e9ee;
+  --sim-muted: #8b95a3;
+  --sim-accent: #3b82f6;
+  --sim-ok: #22c55e;
+  --sim-ng: #ef4444;
+  --sim-warn: #f2c230;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  height: clamp(540px, calc(100vh - 150px), 900px);
+  background: var(--sim-bg);
+  color: var(--sim-text);
+  border: 1px solid var(--sim-line);
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.view {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+}
+
+.chips {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.chip {
+  background: rgba(22, 26, 32, 0.88);
+  border: 1px solid var(--sim-line);
+  border-radius: 6px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.chip b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ok {
+  border-color: rgba(34, 197, 94, 0.6);
+}
+
+.ng {
+  border-color: rgba(239, 68, 68, 0.7);
+}
+
+.muted {
+  color: var(--sim-muted);
+}
+
+.bottom {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.bottom > * {
+  pointer-events: auto;
+}
+
+.inset {
+  background: rgba(22, 26, 32, 0.92);
+  border: 1px solid var(--sim-line);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.hints {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.hints span {
+  background: rgba(22, 26, 32, 0.85);
+  border: 1px solid var(--sim-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--sim-muted);
+}
+
+.toggle {
+  margin-left: auto;
+  display: flex;
+  border: 1px solid var(--sim-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.toggle button {
+  background: rgba(22, 26, 32, 0.9);
+  color: var(--sim-muted);
+  border: 0;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.toggle button.on {
+  background: var(--sim-accent);
+  color: #fff;
+}
+
+.panel {
+  background: var(--sim-panel);
+  border-left: 1px solid var(--sim-line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--sim-line);
+}
+
+.tabs button {
+  flex: 1;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--sim-muted);
+  padding: 11px 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button.on {
+  color: var(--sim-text);
+  border-bottom-color: var(--sim-accent);
+  background: var(--sim-panel2);
+}
+
+.pane {
+  padding: 12px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.shell button:focus-visible {
+  outline: 2px solid var(--sim-accent);
+  outline-offset: -2px;
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: 60vh auto;
+    height: auto;
+  }
+
+  .panel {
+    border-left: 0;
+    border-top: 1px solid var(--sim-line);
+  }
+
+  .hints {
+    display: none;
+  }
+}
