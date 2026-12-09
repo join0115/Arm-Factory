@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
+import { buildSafely } from "./buildSafely";
 import styles from "./Scene3D.module.css";
 import type { V3 } from "./stage";
 
@@ -81,7 +82,7 @@ export default function Scene3D<P, S>({ load, state, view, onFail, fallback, ari
         ]);
         if (!alive) return;
         const stage = createStage(host, latest.current.view);
-        const parts = mod.build(stage.scene);
+        const parts = buildSafely(stage, (scene) => mod.build(scene)); // 실패하면 무대 정리 후 2D 로
         const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const els = new Map<string, HTMLDivElement>();
         const v = new THREE.Vector3();

@@ -36,3 +36,11 @@ export function pitMapPoint(rect: { x: number; y: number; w: number; h: number }
   const r = pitMapRange(cfg);
   return { x: rect.x + ((x - r.x0) / (r.x1 - r.x0)) * rect.w, y: rect.y + ((z - r.z0) / (r.z1 - r.z0)) * rect.h };
 }
+
+/** 키를 누른 곳이 글자 입력 칸이거나 탭 버튼이면 크레인 조작 키를 무시 (탭은 ← → 로 탭을 옮김) */
+export function ignoreGameKeys(target: { tagName?: string; getAttribute?: (name: string) => string | null } | null): boolean {
+  if (!target) return false;
+  const tag = target.tagName ?? "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return target.getAttribute?.("role") === "tab";
+}

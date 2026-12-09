@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRANE as C } from "./crane";
-import { NO_KEYS, keysToInput, pitMapPoint } from "./input";
+import { NO_KEYS, ignoreGameKeys, keysToInput, pitMapPoint } from "./input";
 
 describe("키·버튼 → 크레인 입력 (← → 좌우, ↑ 안쪽, ↓ 앞쪽)", () => {
   it("아무것도 안 누르면 0, 0", () => expect(keysToInput(NO_KEYS)).toEqual({ dir: 0, depth: 0 }));
@@ -30,5 +30,20 @@ describe("위에서 본 지도 좌표", () => {
     expect(l).toBeGreaterThan(10);
     expect(r).toBeLessThan(210);
     expect(l).toBeLessThan(r);
+  });
+});
+
+describe("키보드: 화면 조작 키를 무시할 곳 (글자 입력 칸·탭 버튼)", () => {
+  const el = (tagName: string, role: string | null = null) => ({ tagName, getAttribute: (n: string) => (n === "role" ? role : null) });
+  it("글자 입력 칸·여러 줄 입력·고르기 칸 → 무시", () => {
+    expect(ignoreGameKeys(el("INPUT"))).toBe(true);
+    expect(ignoreGameKeys(el("TEXTAREA"))).toBe(true);
+    expect(ignoreGameKeys(el("SELECT"))).toBe(true);
+  });
+  it("오른쪽 탭 버튼(role=tab) → 무시 (← → 는 탭 이동)", () => expect(ignoreGameKeys(el("BUTTON", "tab"))).toBe(true));
+  it("보통 버튼·페이지 본문 → 크레인 조작", () => {
+    expect(ignoreGameKeys(el("BUTTON"))).toBe(false);
+    expect(ignoreGameKeys(el("BODY"))).toBe(false);
+    expect(ignoreGameKeys(null)).toBe(false);
   });
 });

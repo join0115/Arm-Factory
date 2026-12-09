@@ -17,7 +17,7 @@ import type { CraneState } from "@/lib/crane/crane";
 import styles from "./CraneLab.module.css";
 import { drawArm, drawCabinet, drawClaw, drawDoll, drawPitMap } from "./draw/scene";
 import CraneMoveButtons from "./CraneMoveButtons";
-import { type Dir, type HeldKeys, NO_KEYS, keysToInput, pitMapRange } from "@/lib/crane/input";
+import { type Dir, type HeldKeys, NO_KEYS, ignoreGameKeys, keysToInput, pitMapRange } from "@/lib/crane/input";
 import { useCraneRecord } from "./useCraneRecord";
 
 const WORLD = { minX: -0.55, maxX: 1.16, minY: -0.05, maxY: 0.64 };
@@ -110,7 +110,7 @@ export default function CraneLab() {
 
   // ── 키보드: ← → 누르는 동안 이동, 스페이스 집기 (글자 입력 칸에서는 무시) ──
   useEffect(() => {
-    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    const typing = (e: KeyboardEvent) => ignoreGameKeys(e.target instanceof Element ? e.target : null);
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
       if (e.key === "ArrowLeft") keysRef.current.left = true;

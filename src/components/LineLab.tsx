@@ -18,7 +18,7 @@ import { INSPECT_STEPS, lineChips, resultCells } from "@/lib/line/simStatus";
 import { RankingCard } from "./LineRanking";
 import { drawArm, drawCabinet, drawClaw, drawDoll, drawPitMap } from "./draw/scene";
 import CraneMoveButtons from "./CraneMoveButtons";
-import { type Dir, type HeldKeys, NO_KEYS, keysToInput, pitMapRange } from "@/lib/crane/input";
+import { type Dir, type HeldKeys, NO_KEYS, ignoreGameKeys, keysToInput, pitMapRange } from "@/lib/crane/input";
 
 const WORLD = { minX: -0.56, maxX: 1.44, minY: -0.05, maxY: 0.62 };
 const BIN = { w: 0.1, h: 0.08 };
@@ -74,7 +74,7 @@ export default function LineLab() {
 
   // ── 키보드: ← → 누르는 동안 이동, 스페이스 집기 (글자 입력 칸에서는 무시) ──
   useEffect(() => {
-    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    const typing = (e: KeyboardEvent) => ignoreGameKeys(e.target instanceof Element ? e.target : null);
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
       if (e.key === "ArrowLeft") keysRef.current.left = true;
