@@ -2,21 +2,18 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CRANE as C } from "./crane";
 import { ATTEMPTS, type GameInput, type GameState, MAX_SCORE, createGame, stepGame } from "./game";
 import { PIT_COUNT, PRIZES } from "./prizes";
+import { aimInput, nearestItem } from "./testAim";
 
 const DT = 1 / 60;
 const IDLE: GameInput = { dir: 0, drop: false };
 
 /** 사람처럼: 가장 가까운 인형 위로 가서 집기, 끝날 때까지 기다림 */
 function playAttempt(g: GameState, pick: "nearest" | "rarest" = "nearest"): GameState {
-  const target = [...g.crane.pit].sort((a, b) =>
-    pick === "rarest" ? b.h - a.h || 0 : Math.abs(a.x - g.crane.x) - Math.abs(b.x - g.crane.x),
-  )[0];
-  for (let i = 0; i < 6000 && Math.abs(g.crane.x - target.x) > 0.002; i++) {
-    const sd = (g.crane.v * g.crane.v) / (2 * C.aMax);
-    const d = target.x - g.crane.x;
-    const dir = Math.abs(d) > sd ? Math.sign(d) : 0;
-    g = stepGame(g, DT, { dir: dir as -1 | 0 | 1, drop: false });
-    if (dir === 0 && g.crane.v === 0) break;
+  const target = pick === "rarest" ? [...g.crane.pit].sort((a, b) => b.h - a.h || 0)[0] : nearestItem(g.crane);
+  for (let i = 0; i < 6000; i++) {
+    const a = aimInput(g.crane, target);
+    if (!a) break;
+    g = stepGame(g, DT, { ...a, drop: false });
   }
   for (let i = 0; i < 120; i++) g = stepGame(g, DT, IDLE);
   g = stepGame(g, DT, { dir: 0, drop: true });
@@ -153,5 +150,18 @@ describe("불량이 섞인 판 (통합 라인용)", () => {
   it("기본(불량 0) 판의 뽑힌 인형은 모두 none", () => {
     const g = playAll(3);
     for (const c of g.caught) expect(c.defect).toBe("none");
+  });
+});
+
+describe("앞뒤 조작 (5주차)", () => {
+  it("↓ 를 누르면 게임 안 크레인도 앞으로, 시도를 다 쓰면 앞뒤도 안 먹음", () => {
+    let g = createGame(1);
+    for (let i = 0; i < 60; i++) g = stepGame(g, DT, { dir: 0, depth: 1, drop: false });
+    expect(g.crane.z).toBeGreaterThan(C.exitZ + 0.05);
+    const done = { ...g, attemptsLeft: 0 };
+    const z0 = done.crane.z;
+    let h = done;
+    for (let i = 0; i < 180; i++) h = stepGame(h, DT, { dir: 0, depth: -1, drop: false });
+    expect(h.crane.z).toBeGreaterThanOrEqual(z0 - 0.03); // 손 뗀 뒤 미끄러지는 정도만
   });
 });

@@ -146,29 +146,44 @@ export function gripChance(item: PitItem, x: number, z: number, cfg: CraneConfig
   return Math.max(0, 1 - r * r) * item.grip * cfg.gripStrength;
 }
 
-/** 떨어진 인형을 더미에 놓기: 범위 안으로, 다른 인형과 겹치면 가장 가까운 빈자리 */
-export function placeItem(pit: PitItem[], item: PitItem, cfg: CraneConfig = DEFAULT_CRANE): PitItem[] {
-  const half = item.w / 2;
-  const lo = cfg.pitMin + half;
-  const hi = cfg.pitMax - half;
-  const x0 = Math.min(hi, Math.max(lo, item.x));
-  const free = (x: number) => pit.every((p) => Math.abs(p.x - x) >= (p.w + item.w) / 2 - 1e-12);
-  let x = x0;
-  const steps = Math.ceil((cfg.pitMax - cfg.pitMin) * 1000);
-  for (let k = 0; k <= steps; k++) {
-    const right = x0 + k / 1000;
-    const left = x0 - k / 1000;
-    if (left >= lo - 1e-12 && free(left)) {
-      x = left;
-      break;
-    }
-    if (right <= hi + 1e-12 && free(right)) {
-      x = right;
-      break;
+/** 인형(반지름 w/2 원)이 놓일 수 있는 중심 범위 */
+export function pitBounds(w: number, cfg: CraneConfig = DEFAULT_CRANE) {
+  const zr = Math.max(0, cfg.pitHalfDepth - w / 2);
+  return { x0: cfg.pitMin + w / 2, x1: cfg.pitMax - w / 2, z0: -zr, z1: zr };
+}
+
+/** (x, z) 에 폭 w 인형을 놓으면 다른 인형과 겹치는지 */
+export function overlaps(pit: PitItem[], x: number, z: number, w: number): boolean {
+  return pit.some((p) => Math.hypot(p.x - x, p.z - z) < (p.w + w) / 2 - 1e-12);
+}
+
+const GRID = 0.005;
+
+/** (x, z) 에서 가장 가까운 빈자리 (5mm 격자에서 찾음). 범위 안에 빈자리가 없으면 null */
+export function nearestFree(pit: PitItem[], w: number, x: number, z: number, cfg: CraneConfig = DEFAULT_CRANE): { x: number; z: number } | null {
+  const b = pitBounds(w, cfg);
+  let best: { x: number; z: number } | null = null;
+  let bestD = Infinity;
+  const nx = Math.floor((b.x1 - b.x0) / GRID + 1e-9);
+  const nz = Math.floor((b.z1 - b.z0) / GRID + 1e-9);
+  for (let i = 0; i <= nx; i++) {
+    const cx = b.x0 + i * GRID;
+    for (let j = 0; j <= nz; j++) {
+      const cz = b.z0 + j * GRID;
+      const d = Math.hypot(cx - x, cz - z);
+      if (d < bestD && !overlaps(pit, cx, cz, w)) [best, bestD] = [{ x: cx, z: cz }, d];
     }
   }
-  const zr = Math.max(0, cfg.pitHalfDepth - half);
-  return [...pit, { ...item, x, z: Math.min(zr, Math.max(-zr, item.z)) }].sort((a, b) => a.x - b.x);
+  return best;
+}
+
+/** 떨어진 인형을 더미에 놓기: 바닥 면 안으로, 다른 인형과 겹치면 가장 가까운 빈자리 (없으면 그 자리) */
+export function placeItem(pit: PitItem[], item: PitItem, cfg: CraneConfig = DEFAULT_CRANE): PitItem[] {
+  const b = pitBounds(item.w, cfg);
+  let x = Math.min(b.x1, Math.max(b.x0, item.x));
+  let z = Math.min(b.z1, Math.max(b.z0, item.z));
+  if (overlaps(pit, x, z, item.w)) ({ x, z } = nearestFree(pit, item.w, x, z, cfg) ?? { x, z });
+  return [...pit, { ...item, x, z }].sort((a, c) => a.x - c.x);
 }
 
 /** 내부 한 걸음 (h ≤ SUB) */

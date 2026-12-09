@@ -49,7 +49,7 @@ export function stepGame(g: GameState, dt: number, input: GameInput): GameState 
 
   const canPlay = g.attemptsLeft > 0;
   const drop = input.drop && canPlay && g.crane.phase === "ready";
-  const crane0 = stepCrane(g.crane, dt, { dir: canPlay ? input.dir : 0, drop });
+  const crane0 = stepCrane(g.crane, dt, { dir: canPlay ? input.dir : 0, depth: canPlay ? (input.depth ?? 0) : 0, drop });
   let attemptsLeft = g.attemptsLeft - (drop ? 1 : 0);
 
   let { score, caught, kinds, defects, rng, nextId } = g;

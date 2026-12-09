@@ -210,8 +210,9 @@ describe("한 번의 시도 전체", () => {
       const delivered = r.events.filter((e) => e.type === "delivered").length;
       dropped += r.events.filter((e) => e.type === "dropped").length;
       expect(s.pit.length + delivered).toBe(pit.length);
-      const xs = [...s.pit].sort((a, b) => a.x - b.x);
-      for (let i = 1; i < xs.length; i++) expect(xs[i].x - xs[i - 1].x).toBeGreaterThanOrEqual((xs[i].w + xs[i - 1].w) / 2 - 1e-9);
+      for (let i = 0; i < s.pit.length; i++)
+        for (let j = i + 1; j < s.pit.length; j++)
+          expect(Math.hypot(s.pit[i].x - s.pit[j].x, s.pit[i].z - s.pit[j].z)).toBeGreaterThanOrEqual((s.pit[i].w + s.pit[j].w) / 2 - 1e-9);
     }
     expect(dropped).toBeGreaterThan(0);
   });
@@ -238,11 +239,22 @@ describe("한 번의 시도 전체", () => {
 describe("placeItem — 떨어진 인형을 더미에 놓기", () => {
   it("빈자리면 그 위치, 겹치면 가장 가까운 빈자리, 더미 범위 밖이면 안쪽으로", () => {
     const pit = [item(1, 0.7), item(2, 0.76)];
-    expect(placeItem([], item(9, 0.8)).find((p) => p.id === 9)!.x).toBe(0.8);
+    const free = placeItem([], item(9, 0.8, { z: 0.05 })).find((p) => p.id === 9)!;
+    expect([free.x, free.z]).toEqual([0.8, 0.05]);
     const placed = placeItem(pit, item(9, 0.72)).find((p) => p.id === 9)!;
-    for (const p of pit) expect(Math.abs(placed.x - p.x)).toBeGreaterThanOrEqual(0.06 - 1e-9);
+    for (const p of pit) expect(Math.hypot(placed.x - p.x, placed.z - p.z)).toBeGreaterThanOrEqual(0.06 - 1e-9);
+    expect(Math.hypot(placed.x - 0.72, placed.z)).toBeLessThan(0.07); // 가까운 자리 (멀리 보내지 않음)
     expect(placeItem([], item(9, 2)).find((p) => p.id === 9)!.x).toBeCloseTo(C.pitMax - 0.03, 9);
     expect(placeItem([], item(9, 0)).find((p) => p.id === 9)!.x).toBeCloseTo(C.pitMin + 0.03, 9);
+    expect(placeItem([], item(9, 0.8, { z: 0.5 })).find((p) => p.id === 9)!.z).toBeCloseTo(C.pitHalfDepth - 0.03, 9);
+  });
+
+  it("더미가 빽빽해도 멈추지 않고 겹치지 않는 자리를 찾음", () => {
+    let pit: PitItem[] = [];
+    for (let i = 0; i < 14; i++) pit = placeItem(pit, item(i, 0.8, { z: 0 }));
+    expect(pit).toHaveLength(14);
+    for (let i = 0; i < pit.length; i++)
+      for (let j = i + 1; j < pit.length; j++) expect(Math.hypot(pit[i].x - pit[j].x, pit[i].z - pit[j].z)).toBeGreaterThanOrEqual(0.06 - 1e-9);
   });
 
   it("원본 더미는 바꾸지 않음", () => {

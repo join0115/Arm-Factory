@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CRANE as C } from "./crane";
 import { ATTEMPTS } from "./game";
 import { CHUTE_TIME, type ArcadeState, createArcade, runArcade, stepArcade } from "./arcade";
+import { aimInput, nearestItem } from "./testAim";
 
 const DT = 1 / 60;
 const IDLE = { dir: 0 as const, drop: false };
@@ -17,13 +17,11 @@ const inFlow = (a: ArcadeState) =>
 
 /** 가장 가까운 인형을 정조준해 집기, 시도가 끝날 때까지 */
 function attempt(a: ArcadeState): ArcadeState {
-  const t = [...a.game.crane.pit].sort((p, q) => Math.abs(p.x - a.game.crane.x) - Math.abs(q.x - a.game.crane.x))[0];
-  for (let i = 0; i < 6000 && Math.abs(a.game.crane.x - t.x) > 0.002; i++) {
-    const sd = (a.game.crane.v * a.game.crane.v) / (2 * C.aMax);
-    const d = t.x - a.game.crane.x;
-    const dir = Math.abs(d) > sd ? Math.sign(d) : 0;
-    a = stepArcade(a, DT, { dir: dir as -1 | 0 | 1, drop: false });
-    if (dir === 0 && a.game.crane.v === 0) break;
+  const t = nearestItem(a.game.crane);
+  for (let i = 0; i < 6000; i++) {
+    const m = aimInput(a.game.crane, t);
+    if (!m) break;
+    a = stepArcade(a, DT, { ...m, drop: false });
   }
   for (let i = 0; i < 120; i++) a = stepArcade(a, DT, IDLE);
   a = stepArcade(a, DT, { dir: 0, drop: true });
