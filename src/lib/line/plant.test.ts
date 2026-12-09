@@ -124,6 +124,18 @@ describe("runPlant — 화면 한 프레임", () => {
     expect(p.game.attemptsLeft).toBe(before - 1);
   });
 
+  it("4× 에서도 앞뒤 버튼이 먹힘: 같은 게임 시간이면 1× 와 같은 거리만큼 이동 (원근님 제보)", () => {
+    const hold = (speed: 1 | 4, frames: number) => {
+      let p = createPlant(4);
+      for (let i = 0; i < frames; i++) p = runPlant(p, 1 / 60, { dir: 0, depth: 1, drop: false }, speed);
+      return p.game.crane;
+    };
+    const slow = hold(1, 40); // 게임 시간 40/60 초
+    const fast = hold(4, 10); // 같은 게임 시간 (4 × 10/60 초)
+    expect(slow.z).toBeGreaterThan(0.05);
+    expect(fast.z).toBeCloseTo(slow.z, 3);
+  });
+
   it("게임이 끝난 뒤(정산 대기)에는 배속 적용: 4× → 0.4초", () => {
     let p = createPlant(4);
     p = { ...p, game: { ...p.game, over: true, attemptsLeft: 0 } };

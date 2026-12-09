@@ -104,7 +104,7 @@ function substep(p: PlantState, dt: number, input: GameInput): PlantState {
 export function stepPlant(p: PlantState, dt: number, input: GameInput): PlantState {
   if (p.finished) return p;
   const n = Math.max(1, Math.ceil(dt / MAX_STEP - 1e-9));
-  for (let i = 0; i < n; i++) p = substep(p, dt / n, i === 0 ? input : { dir: input.dir, drop: false });
+  for (let i = 0; i < n; i++) p = substep(p, dt / n, i === 0 ? input : { ...input, drop: false }); // 이동 입력(좌우·앞뒤)은 모든 조각에 그대로
   return p;
 }
 

@@ -8,7 +8,7 @@
 [![CI](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml/badge.svg)](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Vitest](https://img.shields.io/badge/tests-480%20passed-brightgreen?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/tests-481%20passed-brightgreen?logo=vitest&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
 ### 👉 [🔗 전체 라인](https://arm-factory.vercel.app/line) · [로봇팔 랩](https://arm-factory.vercel.app) · [🏭 공장 라인](https://arm-factory.vercel.app/factory) · [🧸 인형뽑기](https://arm-factory.vercel.app/crane)
@@ -54,7 +54,7 @@
 | 🔗 통합 라인 | 한 판 10번 시도, 인형 9개(앞뒤로 흩어짐), 불량률 20%(눈 빠짐·찢김 반반), 인형 1개 = 상자 1개 = 로트, 검사 카메라 48×48·잡음 32 |
 | 🎮 3D | Three.js — 상태 칩 · 3D/2D 전환(선택 기억) · 마우스 회전·이동·확대 · 3D가 안 되면 자동으로 2D, 첫 화면에는 3D 코드를 싣지 않음 |
 | ☁ 서버 | Supabase — 게스트 로그인, 행 단위 보안(RLS), 점수 규칙을 서버에서 다시 검사, 상위 10명 랭킹 |
-| ✅ 테스트 | Vitest **480개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
+| ✅ 테스트 | Vitest **481개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
 
 <br>
 
@@ -407,7 +407,7 @@ src/lib/line/
 ├── dollVision.test.ts  # 15개 — 종류·눈 빠짐·찢김·색 불일치, 빈/잡음 이미지, 잡음 32에서 정확도 90%↑·불량 80%↑ 걸러 냄
 ├── boxes.test.ts       # 14개 — 1개면 바로 출발, 새 빈 상자는 앞 상자가 빠진 뒤, 간격 유지(버퍼), 꺼내는 순서, 마감
 ├── inspector.test.ts   # 11개 — 상태 순서, 카메라 결과로만 목적지, 집는 순간 상자에서 빠짐, 한 번에 하나
-├── plant.test.ts       # 12개 — 인형 보존(매 순간), 파이프라인, 화면 실적 = 실제(매 순간), 빈손 판, 배속
+├── plant.test.ts       # 13개 — 인형 보존(매 순간), 파이프라인, 화면 실적 = 실제(매 순간), 빈손 판, 배속(4× 앞뒤 이동 포함)
 ├── simStatus.test.ts   #  4개 — 상태 칩·공정 단계·검사 결과 10칸
 ├── stats.test.ts       #  3개 — 수율·정확도·유출·정상 폐기, 옮기는 중 이중 집계 없음
 ├── score.test.ts       # 13개 — 실제 6판이 서버 규칙 통과, 규칙 위반 6종, 닉네임(이모지 1자·조작 문자)
