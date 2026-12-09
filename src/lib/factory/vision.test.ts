@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LINE, type Part, generatePart } from "./line";
-import { DEFAULT_CAMERA, IMAGE_SIZE, PART_PX, captureImage, hueDistance, inspect } from "./vision";
+import { DEFAULT_CAMERA, IMAGE_SIZE, PART_PX, captureImage, hueDistance, inspect, segment } from "./vision";
 
 const CLEAN = { ...DEFAULT_CAMERA, noise: 0, brightnessJitter: 0 };
 
@@ -140,5 +140,51 @@ describe("hueDistance — 색상 차이 (원형: 350°와 10°는 20° 차이)",
     expect(hueDistance(10, 350)).toBe(20);
     expect(hueDistance(100, 280)).toBe(180);
     expect(hueDistance(212, 212)).toBe(0);
+  });
+});
+
+describe("segment — 배경·기준값·덩어리·경계 (공장과 인형 카메라가 같이 씀)", () => {
+  it("잡음 0 정상 부품 → 경계 20×20, 덩어리 400픽셀, 평균색은 부품색", () => {
+    const { image } = captureImage(part({}), 1, CLEAN);
+    const s = segment(image, 60)!;
+    expect(s.maxX - s.minX + 1).toBe(PART_PX);
+    expect(s.maxY - s.minY + 1).toBe(PART_PX);
+    expect(s.count).toBe(PART_PX * PART_PX);
+    expect(s.blob.filter(Boolean)).toHaveLength(PART_PX * PART_PX);
+    expect(s.meanRgb.every((v) => v >= 0 && v <= 255)).toBe(true);
+  });
+
+  it("전부 배경색(부품 없음) → null", () => {
+    const data = new Array(IMAGE_SIZE * IMAGE_SIZE * 3).fill(60);
+    expect(segment({ width: IMAGE_SIZE, height: IMAGE_SIZE, data }, 60)).toBeNull();
+  });
+
+  it("최소 기준값이 적용됨: 배경과 차이가 기준보다 작은 물체는 안 보임", () => {
+    const { image } = captureImage(part({}), 1, CLEAN);
+    expect(segment(image, 60)).not.toBeNull();
+    expect(segment(image, 400)).toBeNull(); // 색 거리 최대 ≈ 441 → 깨끗한 부품도 400 은 못 넘음
+  });
+
+  it("나누기 전과 결과가 한 픽셀도 다르지 않음: 잡음 0·10·20·30 부품 300개 검사 결과 지문", () => {
+    // 지문 = 판정·채움률·색상·픽셀 수·윤곽을 섞은 해시. 분리 전 코드로 기록한 값
+    let h = 2166136261;
+    const mix = (v: number) => {
+      h = Math.imul(h ^ (v >>> 0), 16777619) >>> 0;
+    };
+    let rng = 12345;
+    for (const noise of [0, 10, 20, 30]) {
+      for (let i = 0; i < 75; i++) {
+        const g = generatePart(rng, i, DEFAULT_LINE);
+        const shot = captureImage(g.part, g.rng, { ...DEFAULT_CAMERA, noise });
+        rng = shot.rng;
+        const r = inspect(shot.image);
+        mix(["ok", "chipped", "color"].indexOf(r.verdict));
+        mix(Math.round(r.fill * 1e9));
+        mix(Math.round(r.hue * 1e6));
+        mix(r.pixels);
+        r.mask.forEach((m, k) => m && mix(k));
+      }
+    }
+    expect(h).toBe(2099357349);
   });
 });

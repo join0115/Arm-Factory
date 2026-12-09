@@ -170,7 +170,22 @@ export function otsuThreshold(values: number[]): number {
   return ((best + 1) / BINS) * max; // 이 칸의 위쪽 경계
 }
 
-export function inspect(image: Image, cfg: InspectConfig = DEFAULT_INSPECT): InspectResult {
+/** 분할 결과: 물체로 본 픽셀(경계 안의 가장 큰 덩어리), 경계, 픽셀 수, 평균색 */
+export interface Segmented {
+  blob: boolean[]; // 물체로 본 픽셀 (W*H, 화면 윤곽 표시에도 씀)
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  count: number;
+  meanRgb: [number, number, number];
+}
+
+/**
+ * 물체 찾기 (공장 부품·인형 카메라 공용): 배경 추정 → 오츠 기준(최소 minThreshold) → 가장 큰 덩어리 → 행·열 투영 경계.
+ * 물체가 안 보이면 null.
+ */
+export function segment(image: Image, minThreshold: number): Segmented | null {
   const { width: W, height: H, data } = image;
   const at = (x: number, y: number) => (y * W + x) * 3;
 
@@ -194,7 +209,7 @@ export function inspect(image: Image, cfg: InspectConfig = DEFAULT_INSPECT): Ins
     const i = k * 3;
     dist[k] = Math.hypot(data[i] - bg[0], data[i + 1] - bg[1], data[i + 2] - bg[2]);
   }
-  const threshold = Math.max(cfg.maskThreshold, otsuThreshold(dist));
+  const threshold = Math.max(minThreshold, otsuThreshold(dist));
   const candidate = dist.map((d) => d > threshold);
 
   // 2-b) 덩어리 분석: 상하좌우로 붙은 후보끼리 묶고 가장 큰 덩어리만 부품으로
@@ -240,9 +255,9 @@ export function inspect(image: Image, cfg: InspectConfig = DEFAULT_INSPECT): Ins
   const maxY = H - 1 - [...rows].reverse().findIndex(solid);
   const minX = cols.findIndex(solid);
   const maxX = W - 1 - [...cols].reverse().findIndex(solid);
-  const mask: boolean[] = new Array(W * H).fill(false);
-  if (minY < 0 || minX < 0) return { verdict: "chipped", fill: 0, hue: 0, pixels: 0, mask }; // 아무것도 안 보이면 불량 취급
+  if (minY < 0 || minX < 0) return null;
 
+  const mask: boolean[] = new Array(W * H).fill(false);
   let count = 0;
   const sum = [0, 0, 0];
   for (let y = minY; y <= maxY; y++) {
@@ -253,11 +268,19 @@ export function inspect(image: Image, cfg: InspectConfig = DEFAULT_INSPECT): Ins
       for (let c = 0; c < 3; c++) sum[c] += data[at(x, y) + c];
     }
   }
+  return { blob: mask, minX, maxX, minY, maxY, count, meanRgb: [sum[0] / count, sum[1] / count, sum[2] / count] };
+}
 
+export function inspect(image: Image, cfg: InspectConfig = DEFAULT_INSPECT): InspectResult {
+  const s = segment(image, cfg.maskThreshold);
+  if (!s) {
+    // 아무것도 안 보이면 불량 취급
+    return { verdict: "chipped", fill: 0, hue: 0, pixels: 0, mask: new Array(image.width * image.height).fill(false) };
+  }
   // 3) 채움률, 4) 색상
-  const fill = count / ((maxX - minX + 1) * (maxY - minY + 1));
-  const hue = rgbToHue(sum[0] / count, sum[1] / count, sum[2] / count);
+  const fill = s.count / ((s.maxX - s.minX + 1) * (s.maxY - s.minY + 1));
+  const hue = rgbToHue(s.meanRgb[0], s.meanRgb[1], s.meanRgb[2]);
   const verdict: Verdict =
     fill < cfg.fillMin ? "chipped" : hueDistance(hue, cfg.refHue) > cfg.hueTolerance ? "color" : "ok";
-  return { verdict, fill, hue, pixels: count, mask };
+  return { verdict, fill, hue, pixels: s.count, mask: s.blob };
 }
