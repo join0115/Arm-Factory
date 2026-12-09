@@ -152,7 +152,9 @@ describe("인형 보존", () => {
   it("넣고·움직이고·꺼내는 어떤 순서에서도 넣은 수 = 상자 안 + 꺼낸 수, 겹치는 상자 없음", () => {
     let b = createBoxLine();
     let added = 0, taken = 0, s = 1;
-    for (let step = 0; step < 6000; step++) {
+    // 매 걸음 expect 를 수십만 번 부르면 느려서(CI 5초 초과) 일반 비교로 보고, 처음 어긋난 순간만 기록
+    let firstBad: string | null = null;
+    for (let step = 0; step < 6000 && !firstBad; step++) {
       s = (Math.imul(s, 1103515245) + 12345) >>> 0;
       const r = (s >>> 16) % 100;
       if (r < 3) b = addDoll(b, doll(++added));
@@ -162,10 +164,12 @@ describe("인형 보존", () => {
         b = t.line;
       }
       b = stepBoxes(b, 1 / 60);
-      expect(boxCount(b)).toBe(added - taken);
+      if (boxCount(b) !== added - taken) firstBad = `걸음 ${step}: 상자 안 ${boxCount(b)} ≠ 넣은 ${added} - 꺼낸 ${taken}`;
       const xs = b.boxes.filter((x) => x.closed).map((x) => x.x);
-      for (let i = 1; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeGreaterThanOrEqual(BOX_GAP - 1e-9);
+      for (let i = 1; i < xs.length && !firstBad; i++)
+        if (xs[i] - xs[i - 1] < BOX_GAP - 1e-9) firstBad = `걸음 ${step}: 상자 ${i - 1}·${i} 간격 ${(xs[i] - xs[i - 1]).toFixed(4)} < ${BOX_GAP}`;
     }
+    expect(firstBad).toBeNull();
     expect(taken).toBeGreaterThan(10);
   });
 });
