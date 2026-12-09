@@ -63,7 +63,7 @@ const GRIP_MODES: { id: GripMode; label: string; desc: string }[] = [
 const WS_DOWN = fixedOrientationWorkspace(ARM, PHI_DOWN);
 
 const loadArmScene = () => import("./three/scenes/armScene");
-const VIEW_3D = { target: [0, 0.28, 0] as [number, number, number], camera: [0.35, 0.55, 1.5] as [number, number, number] };
+const VIEW_3D = { target: [0, 0.3, 0] as [number, number, number], camera: [0.25, 0.81, 1.58] as [number, number, number] };
 const HINTS = ["팔 끝(점선 원)을 끌면 따라와요", "빈 곳 왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대"];
 
 function cssVar(el: Element, name: string) {

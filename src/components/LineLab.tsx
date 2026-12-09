@@ -27,7 +27,7 @@ const BOX_H = 0.08;
 type Speed = 1 | 2 | 4;
 
 const loadLineScene = () => import("./three/scenes/lineScene");
-const VIEW_3D = { target: [0.42, 0.12, 0] as [number, number, number], camera: [0.95, 0.85, 1.55] as [number, number, number] };
+const VIEW_3D = { target: [0.45, 0.15, 0] as [number, number, number], camera: [0.69, 1.49, 2.65] as [number, number, number] };
 const HINTS = ["왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대", "← → ↑ ↓ 이동 · 스페이스 집기"];
 
 function cssVar(el: Element, name: string) {

@@ -28,7 +28,7 @@ function cssVar(el: Element, name: string) {
 }
 
 const loadCraneScene = () => import("./three/scenes/craneScene");
-const VIEW_3D = { target: [0.28, 0.18, 0] as [number, number, number], camera: [0.45, 0.8, 1.55] as [number, number, number] };
+const VIEW_3D = { target: [0.31, 0.2, 0] as [number, number, number], camera: [0.52, 1.35, 2.3] as [number, number, number] };
 const HINTS = ["왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대", "← → ↑ ↓ 이동 · 스페이스 집기"];
 
 /** 왼쪽 아래 작은 창: 위에서 본 인형 더미와 집게 (앞뒤 위치 맞추기용) */

@@ -26,7 +26,7 @@ const CAMERA_Y = 0.2;
 const FLASH_TIME = 0.25; // 촬영 순간 시야가 밝아지는 시간 (시뮬레이션 초)
 
 const loadFactoryScene = () => import("./three/scenes/factoryScene");
-const VIEW_3D = { target: [0.12, 0.12, 0] as [number, number, number], camera: [0.3, 0.75, 1.45] as [number, number, number] };
+const VIEW_3D = { target: [0.12, 0.12, 0] as [number, number, number], camera: [0.29, 1.07, 1.88] as [number, number, number] };
 const HINTS = ["왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대"];
 
 function cssVar(el: Element, name: string) {
