@@ -4,12 +4,13 @@
  */
 import * as THREE from "three";
 import { DEFAULT_CRANE as C } from "../../../lib/crane/crane";
-import { type Defect, type DollKind, PRIZES } from "../../../lib/crane/prizes";
+import { PRIZES } from "../../../lib/crane/prizes";
 import { BINS } from "../../../lib/line/inspector";
 import { BIN_X, CAMERA, CRANE_OFFSET, FILL_X, UNLOAD } from "../../../lib/line/layout";
 import type { PlantState } from "../../../lib/line/plant";
 import { DEFAULT_ARM, forwardKinematics } from "../../../lib/robotics/kinematics";
 import type { Label, SceneEnv } from "../Scene3D";
+import { type Placement, SHOWN_PER_BIN, binSlot, clawDollAt, removeModel, syncDolls } from "./dolls";
 import {
   type ArmModel,
   BELT_TOP,
@@ -19,7 +20,6 @@ import {
   makeAxes,
   makeCabinet,
   makeConveyor,
-  makeDoll,
   makeLotBox,
   makeOpenBin,
   makeSafetyZone,
@@ -31,7 +31,6 @@ import {
 } from "../parts";
 
 const BIN = { w: 0.1, h: 0.08, d: 0.1 };
-const BIN_SHOWN = 6; // 칸마다 보여 주는 인형 수 (2D 와 같음)
 const BOX_ITEM_OFFSET = [0, -0.028, 0.028];
 const AXES_AT: [number, number, number] = [-0.62, 0.002, 0.3];
 const AXIS_LEN = 0.14;
@@ -76,15 +75,6 @@ export function build(scene: THREE.Scene): LineParts {
   return { scene, arm, cabinet, rollers: conveyor.rollers, flash: cam.flash, signal, boxes: new Map(), dolls: new Map() };
 }
 
-interface Placement {
-  id: number;
-  kind: DollKind;
-  defect: Defect;
-  at: [number, number, number];
-  scale: number;
-  place: string;
-}
-
 /** 지금 상태에서 보여야 할 인형들과 위치 (2D 그림과 같은 자리) */
 function placements(s: PlantState): Placement[] {
   const out: Placement[] = [];
@@ -94,12 +84,7 @@ function placements(s: PlantState): Placement[] {
     out.push({ id: it.id, kind: game.kinds[it.id], defect: game.defects[it.id], at: [it.x + CRANE_OFFSET, it.h / 2, it.z], scale: 1, place: "pit" });
   }
   if (crane.held) {
-    const L = C.railY - crane.clawY;
-    const at: [number, number, number] = [
-      crane.x + CRANE_OFFSET + L * Math.sin(crane.theta),
-      C.railY - L * Math.cos(crane.theta) * Math.cos(crane.thetaZ),
-      crane.z + L * Math.sin(crane.thetaZ),
-    ];
+    const at = clawDollAt(crane, C.railY, CRANE_OFFSET);
     out.push({ id: crane.held.id, kind: game.kinds[crane.held.id], defect: game.defects[crane.held.id], at, scale: 1, place: "claw" });
   }
   for (const box of boxes.boxes) {
@@ -113,19 +98,11 @@ function placements(s: PlantState): Placement[] {
     out.push({ id: h.id, kind: h.kind, defect: h.defect, at: [fk.x, fk.y, 0], scale: 1, place: "arm" });
   }
   for (const b of BINS) {
-    inspector.bins[b].slice(-BIN_SHOWN).forEach((d, i) => {
-      const col = i % 3;
-      const row = Math.floor(i / 3);
-      out.push({ id: d.id, kind: d.kind, defect: d.defect, at: [BIN_X[b] - 0.03 + col * 0.03, 0.017 + row * 0.03, 0], scale: 0.026 / PRIZES[d.kind].w, place: `bin:${b}` });
+    inspector.bins[b].slice(-SHOWN_PER_BIN).forEach((d, i) => {
+      out.push({ id: d.id, kind: d.kind, defect: d.defect, at: binSlot(BIN_X[b], i), scale: 0.026 / PRIZES[d.kind].w, place: `bin:${b}` });
     });
   }
   return out;
-}
-
-/** 인형 모형 정리: 도형만 (재질은 부품끼리 공유) */
-function removeDoll(g: THREE.Group) {
-  g.removeFromParent();
-  g.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
 }
 
 export function update(p: LineParts, s: PlantState, dt: number, env: SceneEnv): void {
@@ -140,7 +117,7 @@ export function update(p: LineParts, s: PlantState, dt: number, env: SceneEnv): 
   const lots = new Set(s.boxes.boxes.map((b) => b.lot));
   for (const [lot, g] of p.boxes) {
     if (lots.has(lot)) continue;
-    removeDoll(g);
+    removeModel(g);
     p.boxes.delete(lot);
   }
   for (const b of s.boxes.boxes) {
@@ -154,27 +131,7 @@ export function update(p: LineParts, s: PlantState, dt: number, env: SceneEnv): 
   }
 
   // 인형: id 로 맞춤
-  const want = placements(s);
-  const ids = new Set(want.map((w) => w.id));
-  for (const [id, g] of p.dolls) {
-    if (ids.has(id)) continue;
-    removeDoll(g);
-    p.dolls.delete(id);
-  }
-  for (const w of want) {
-    let g = p.dolls.get(w.id);
-    if (!g || g.userData.defect !== w.defect || g.userData.kind !== w.kind) {
-      if (g) removeDoll(g);
-      g = makeDoll(w.kind, w.defect);
-      g.userData.kind = w.kind;
-      g.userData.defect = w.defect;
-      p.scene.add(g);
-      p.dolls.set(w.id, g);
-    }
-    g.position.set(...w.at);
-    g.scale.setScalar(w.scale);
-    g.userData.place = w.place;
-  }
+  syncDolls(p.scene, p.dolls, placements(s));
 }
 
 export function labels(p: LineParts, s: PlantState): Label[] {

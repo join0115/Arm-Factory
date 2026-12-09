@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type View, fitView, worldToScreen } from "@/lib/robotics/view";
 import { CHUTE_TIME, type ArcadeState, createArcade, runArcade } from "@/lib/crane/arcade";
 import { DEFAULT_CRANE as C } from "@/lib/crane/crane";
@@ -9,7 +9,11 @@ import { type DollKind, PRIZES } from "@/lib/crane/prizes";
 import { SHELF_X, TRAY } from "@/lib/crane/sorter";
 import { addGameToRecord } from "@/lib/crane/display";
 import { BagCard, DexCard, NoticeBar, SorterCard } from "./CraneCards";
-import cardStyles from "./CraneCards.module.css";
+import SimulatorShell from "./sim/SimulatorShell";
+import sim from "./sim/SimPanel.module.css";
+import Scene3D from "./three/Scene3D";
+import { craneChips } from "@/lib/crane/simStatus";
+import type { CraneState } from "@/lib/crane/crane";
 import styles from "./CraneLab.module.css";
 import { drawArm, drawCabinet, drawClaw, drawDoll, drawPitMap } from "./draw/scene";
 import CraneMoveButtons from "./CraneMoveButtons";
@@ -23,15 +27,58 @@ function cssVar(el: Element, name: string) {
   return getComputedStyle(el).getPropertyValue(name).trim();
 }
 
+const loadCraneScene = () => import("./three/scenes/craneScene");
+const VIEW_3D = { target: [0.28, 0.18, 0] as [number, number, number], camera: [0.45, 0.8, 1.55] as [number, number, number] };
+const HINTS = ["왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대", "← → ↑ ↓ 이동 · 스페이스 집기"];
+
+/** 왼쪽 아래 작은 창: 위에서 본 인형 더미와 집게 (앞뒤 위치 맞추기용) */
+function PitMapInset({ crane, kinds }: { crane: CraneState; kinds: Record<number, DollKind> }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const W = 180;
+  const r = pitMapRange();
+  const H = Math.round((W * (r.z1 - r.z0)) / (r.x1 - r.x0));
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const v = (n: string) => cssVar(canvas, n);
+    drawPitMap(ctx, { x: 1, y: 1, w: W - 2, h: H - 2 }, crane, (id) => kinds[id], {
+      bg: v("--canvas-bg"),
+      frame: v("--frame"),
+      text: v("--muted"),
+      metal: v("--metal"),
+      doll: { common: v("--doll-common"), uncommon: v("--doll-uncommon"), rare: v("--doll-rare") },
+    });
+  }, [crane, kinds, H]);
+  return (
+    <div className={sim.inset}>
+      <h4>🗺 위에서 본 더미</h4>
+      <canvas ref={ref} style={{ width: W, height: H }} aria-hidden="true" />
+    </div>
+  );
+}
+
 
 export default function CraneLab() {
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // 2D 보기 칸 (3D/2D 전환으로 다시 생길 수 있음)
+  const [can3d, setCan3d] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [arcade, setArcade] = useState<ArcadeState>(() => createArcade(2026)); // 첫 판은 고정 시드(서버·브라우저 화면 일치), 새 게임부터 무작위
   const [size, setSize] = useState({ w: 900, h: 380 });
   const [held, setHeld] = useState<{ dir: Dir; depth: Dir }>(NO_KEYS.button); // 화면 버튼으로 누르고 있는 방향 (표시용)
   const [gameKey, setGameKey] = useState(0); // 판 번호 (기록을 판마다 한 번만 저장)
   const { record, update } = useCraneRecord();
+  const status = useMemo(() => craneChips(arcade), [arcade]);
+  const arcadeRef = useRef(arcade); // 3D 장면이 매 프레임 읽음
+  useEffect(() => {
+    arcadeRef.current = arcade;
+  }, [arcade]);
   const recordedRef = useRef(-1);
 
   // 판이 끝나는 순간 브라우저 기록에 한 번 저장
@@ -51,17 +98,15 @@ export default function CraneLab() {
   const keysRef = useRef<HeldKeys>({ ...NO_KEYS });
   const dropRef = useRef(false);
 
-  // ── 캔버스 크기 ──
+  // ── 캔버스 크기: 장면 칸을 꽉 채움 ──
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
+    if (!wrapEl) return;
     const ro = new ResizeObserver(([entry]) => {
-      const w = Math.round(entry.contentRect.width);
-      setSize({ w, h: Math.round(Math.min(500, Math.max(240, w * 0.42))) });
+      setSize({ w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height) });
     });
-    ro.observe(el);
+    ro.observe(wrapEl);
     return () => ro.disconnect();
-  }, []);
+  }, [wrapEl]);
 
   // ── 키보드: ← → 누르는 동안 이동, 스페이스 집기 (글자 입력 칸에서는 무시) ──
   useEffect(() => {
@@ -244,48 +289,84 @@ export default function CraneLab() {
     setHeld(b);
   };
 
+  const view2d = (
+    <div ref={setWrapEl} className={sim.fill}>
+      <canvas
+        ref={canvasRef}
+        className={styles.canvas}
+        style={{ width: size.w, height: size.h }}
+        role="img"
+        aria-label={`인형뽑기 기계: 더미에 인형 ${game.crane.pit.length}개, 남은 시도 ${game.attemptsLeft}번, 점수 ${game.score}점`}
+      />
+    </div>
+  );
+
+  const runTab = (
+    <div className={sim.stack}>
+      <section className={sim.sec} aria-label="조작반">
+        <h3>조작반</h3>
+        <div className={styles.controls}>
+          <CraneMoveButtons held={held} hold={hold} disabled={!canMove} pressedClass={styles.pressed} />
+          <button className={styles.primary} disabled={!canMove || game.attemptsLeft === 0} onClick={() => (dropRef.current = true)}>
+            ⬇ 집기
+          </button>
+          <div className={styles.status}>
+            <span>
+              남은 시도{" "}
+              <span className={styles.dots} role="img" aria-label={`${game.attemptsLeft}번`}>
+                {Array.from({ length: ATTEMPTS }, (_, i) => (
+                  <span key={i} className={i < game.attemptsLeft ? styles.dot : styles.dotUsed} />
+                ))}
+              </span>
+            </span>
+            <span className={styles.score}>
+              점수 <b>{game.score}</b>
+            </span>
+            <button onClick={restart}>↺ 새 게임</button>
+          </div>
+        </div>
+        <p className={styles.hint}>
+          키보드: <kbd>←</kbd> <kbd>→</kbd> 좌우, <kbd>↑</kbd> <kbd>↓</kbd> 안쪽·앞쪽 (누르고 있는 동안 이동), <kbd>스페이스</kbd> 집기. 인형 한가운데를 노릴수록 잘 잡혀요.
+        </p>
+      </section>
+      <NoticeBar notice={arcade.notice} />
+      <BagCard arcade={arcade} record={record} onRestart={restart} />
+    </div>
+  );
+
   return (
     <div className={styles.lab}>
-      <div ref={wrapRef} className={styles.canvasWrap}>
-        <canvas
-          ref={canvasRef}
-          className={styles.canvas}
-          style={{ width: size.w, height: size.h }}
-          role="img"
-          aria-label={`인형뽑기 기계: 더미에 인형 ${game.crane.pit.length}개, 남은 시도 ${game.attemptsLeft}번, 점수 ${game.score}점`}
-        />
-      </div>
-
-      <div className={styles.controls}>
-        <CraneMoveButtons held={held} hold={hold} disabled={!canMove} pressedClass={styles.pressed} />
-        <button className={styles.primary} disabled={!canMove || game.attemptsLeft === 0} onClick={() => (dropRef.current = true)}>
-          ⬇ 집기
-        </button>
-        <div className={styles.status}>
-          <span>
-            남은 시도{" "}
-            <span className={styles.dots} role="img" aria-label={`${game.attemptsLeft}번`}>
-              {Array.from({ length: ATTEMPTS }, (_, i) => (
-                <span key={i} className={i < game.attemptsLeft ? styles.dot : styles.dotUsed} />
-              ))}
-            </span>
-          </span>
-          <span className={styles.score}>
-            점수 <b>{game.score}</b>
-          </span>
-          <button onClick={restart}>↺ 새 게임</button>
-        </div>
-      </div>
-      <p className={styles.hint}>
-        키보드: <kbd>←</kbd> <kbd>→</kbd> 좌우, <kbd>↑</kbd> <kbd>↓</kbd> 안쪽·앞쪽 (누르고 있는 동안 이동), <kbd>스페이스</kbd> 집기. 인형 한가운데를 노릴수록 잘 잡혀요.
-      </p>
-      <NoticeBar notice={arcade.notice} />
-
-      <div className={cardStyles.cards}>
-        <BagCard arcade={arcade} record={record} onRestart={restart} />
-        <SorterCard arcade={arcade} />
-        <DexCard />
-      </div>
+      <SimulatorShell
+        chips={status.chips.map((c) => ({
+          id: c.id,
+          tone: c.tone,
+          label: (
+            <>
+              {c.name} <b>{c.value}</b>
+            </>
+          ),
+        }))}
+        chipsSummary={status.summary}
+        can3d={can3d}
+        view2d={view2d}
+        view3d={
+          <Scene3D
+            load={loadCraneScene}
+            state={() => arcadeRef.current}
+            view={VIEW_3D}
+            onFail={() => setCan3d(false)}
+            fallback={view2d}
+            ariaLabel="인형뽑기 3D 장면. 마우스로 돌려 보고 확대할 수 있어요."
+          />
+        }
+        inset={<PitMapInset crane={game.crane} kinds={game.kinds} />}
+        hints={HINTS}
+        tabs={[
+          { id: "run", label: "운전", content: runTab },
+          { id: "sorter", label: "정리 로봇", content: <SorterCard arcade={arcade} /> },
+          { id: "dex", label: "도감", content: <DexCard /> },
+        ]}
+      />
     </div>
   );
 }

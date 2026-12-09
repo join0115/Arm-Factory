@@ -1,7 +1,7 @@
 /**
  * /line 시뮬레이터 화면의 상태 칩·공정 단계·검사 결과 칸 (화면과 무관한 순수 함수)
  */
-import type { CranePhase } from "../crane/crane";
+import { CRANE_LABEL, type ChipData } from "../crane/simStatus";
 import { ATTEMPTS } from "../crane/game";
 import { boxStatus } from "./boxes";
 import { type InspectPhase, binFor } from "./inspector";
@@ -21,15 +21,9 @@ export const INSPECT_STEPS: { id: InspectPhase; label: string }[] = [
   { id: "return", label: "복귀" },
 ];
 
-const CRANE_LABEL: Record<CranePhase, string> = { ready: "대기", drop: "하강", close: "집기", lift: "상승", carry: "운반", release: "놓기" };
 const BOX_LABEL = { filling: "채우는 중", moving: "이동 중", waiting: "대기", unloading: "하역 중" } as const;
 
-export interface ChipData {
-  id: string;
-  name: string;
-  value: string;
-  tone?: "ok" | "ng" | "muted";
-}
+export type { ChipData };
 
 export function lineChips(p: PlantState, s: LineSummary): { chips: ChipData[]; summary: string } {
   const { game, inspector, boxes } = p;
