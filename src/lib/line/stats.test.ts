@@ -30,7 +30,7 @@ describe("summarizeLine — 라인 실적", () => {
       rec(3, 1, ["uncommon", "none"], ["uncommon", "eye"], "reject"), // 정상 폐기 (오판)
       rec(4, 2, ["common", "tear"], ["common", "none"], "common"), // 유출 (오판)
     ];
-    const p = { ...p0, time: 120, boxes: { boxes: [], nextLot: 3 }, inspector: { ...p0.inspector, records } };
+    const p = { ...p0, time: 120, boxes: { boxes: [], nextLot: 3, refill: false }, inspector: { ...p0.inspector, records } };
     const s = summarizeLine(p);
     expect(s).toMatchObject({ shipped: 2, rejected: 2, escaped: 1, falseReject: 1, misjudged: 2, accuracy: 0.5, yieldRate: 0.5, perMinute: 2 });
     expect(s.lots).toEqual([
@@ -53,7 +53,7 @@ describe("summarizeLine — 라인 실적", () => {
       records,
       bins: { ...p0.inspector.bins, common: [records[0].doll] },
     };
-    const s = summarizeLine({ ...p0, time: 60, boxes: { boxes: [], nextLot: 3 }, inspector });
+    const s = summarizeLine({ ...p0, time: 60, boxes: { boxes: [], nextLot: 3, refill: false }, inspector });
     expect(s).toMatchObject({ shipped: 1, rejected: 0, misjudged: 0, accuracy: 1, yieldRate: 1 });
     expect(s.lots).toEqual([
       { lot: 1, total: 1, shipped: 1, rejected: 0, status: "done" },
