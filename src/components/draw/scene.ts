@@ -6,6 +6,7 @@ import { DEFAULT_ARM as ARM, type Joints, forwardKinematics, jointPositions } fr
 import { type CraneState, DEFAULT_CRANE as C } from "@/lib/crane/crane";
 import { type Defect, type DollKind, PRIZES } from "@/lib/crane/prizes";
 import { DOLL_SHAPE } from "@/lib/line/dollVision";
+import { pitMapPoint, pitMapRange } from "@/lib/crane/input";
 
 export type ToScreen = (x: number, y: number) => { x: number; y: number };
 
@@ -187,4 +188,63 @@ export function drawArm(
     ctx.lineTo(end.x + s * gs, end.y + half);
   }
   ctx.stroke();
+}
+
+/**
+ * 위에서 본 지도 (2D 보기 전용): 옆모습에서는 안 보이는 앞뒤(z)를 보여 줌. 아래쪽이 앞.
+ * 더미 테두리 · 출구 · 인형(원) · 집게 끝(십자)
+ */
+export function drawPitMap(
+  ctx: CanvasRenderingContext2D,
+  rect: { x: number; y: number; w: number; h: number },
+  crane: CraneState,
+  kindOf: (id: number) => DollKind,
+  c: { bg: string; frame: string; text: string; metal: string; doll: Record<DollKind, string> },
+) {
+  const P = (x: number, z: number) => pitMapPoint(rect, x, z);
+  const r = pitMapRange();
+  const sx = rect.w / (r.x1 - r.x0);
+  ctx.save();
+  ctx.fillStyle = c.bg;
+  ctx.strokeStyle = c.frame;
+  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = 0.92;
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.globalAlpha = 1;
+  ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+  // 더미 바닥 (점선)
+  const a = P(C.pitMin, -C.pitHalfDepth), b = P(C.pitMax, C.pitHalfDepth);
+  ctx.setLineDash([3, 3]);
+  ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+  ctx.setLineDash([]);
+  // 출구 (exitW × exitW)
+  const e0 = P(C.exitX - C.exitW / 2, C.exitZ - C.exitW / 2), e1 = P(C.exitX + C.exitW / 2, C.exitZ + C.exitW / 2);
+  ctx.fillStyle = c.frame;
+  ctx.globalAlpha = 0.35;
+  ctx.fillRect(e0.x, e0.y, e1.x - e0.x, e1.y - e0.y);
+  ctx.globalAlpha = 1;
+  // 인형
+  for (const it of crane.pit) {
+    const p = P(it.x, it.z);
+    ctx.fillStyle = c.doll[kindOf(it.id)];
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, (it.w / 2) * sx, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  // 집게 끝 (흔들림 포함)
+  const L = C.railY - crane.clawY;
+  const t = P(crane.x + L * Math.sin(crane.theta), crane.z + L * Math.sin(crane.thetaZ));
+  ctx.strokeStyle = c.metal;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(t.x - 7, t.y);
+  ctx.lineTo(t.x + 7, t.y);
+  ctx.moveTo(t.x, t.y - 7);
+  ctx.lineTo(t.x, t.y + 7);
+  ctx.stroke();
+  ctx.fillStyle = c.text;
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("위에서 본 모습 · 아래가 앞", rect.x + 4, rect.y + rect.h + 13);
+  ctx.restore();
 }

@@ -13,13 +13,14 @@ import styles from "./CraneLab.module.css";
 import lineStyles from "./LineCards.module.css";
 import { LineCameraCard, LineStatsCard, LotCard, ResultCard } from "./LineCards";
 import { RankingCard } from "./LineRanking";
-import { drawArm, drawCabinet, drawClaw, drawDoll } from "./draw/scene";
+import { drawArm, drawCabinet, drawClaw, drawDoll, drawPitMap } from "./draw/scene";
+import CraneMoveButtons from "./CraneMoveButtons";
+import { type Dir, type HeldKeys, NO_KEYS, keysToInput, pitMapRange } from "@/lib/crane/input";
 
 const WORLD = { minX: -0.56, maxX: 1.44, minY: -0.05, maxY: 0.62 };
 const BIN = { w: 0.1, h: 0.08 };
 const BOX_H = 0.08;
 
-type Dir = -1 | 0 | 1;
 type Speed = 1 | 2 | 4;
 
 function cssVar(el: Element, name: string) {
@@ -31,12 +32,12 @@ export default function LineLab() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [plant, setPlant] = useState<PlantState>(() => createPlant(2026)); // 첫 판은 고정 시드(서버·브라우저 화면 일치)
   const [size, setSize] = useState({ w: 1000, h: 340 });
-  const [held, setHeld] = useState<Dir>(0);
+  const [held, setHeld] = useState<{ dir: Dir; depth: Dir }>(NO_KEYS.button);
   const [speed, setSpeed] = useState<Speed>(1);
   const [gameKey, setGameKey] = useState(0); // 판 번호 (기록·랭킹 저장을 판마다 한 번만)
   const summary = useMemo(() => summarizeLine(plant), [plant]);
 
-  const keysRef = useRef({ left: false, right: false, button: 0 as Dir });
+  const keysRef = useRef<HeldKeys>({ ...NO_KEYS });
   const dropRef = useRef(false);
   const speedRef = useRef<Speed>(1);
   useEffect(() => {
@@ -67,6 +68,8 @@ export default function LineLab() {
       if (typing(e)) return;
       if (e.key === "ArrowLeft") keysRef.current.left = true;
       else if (e.key === "ArrowRight") keysRef.current.right = true;
+      else if (e.key === "ArrowUp") keysRef.current.up = true;
+      else if (e.key === "ArrowDown") keysRef.current.down = true;
       else if (e.key === " " && !e.repeat) dropRef.current = true;
       else return;
       e.preventDefault();
@@ -74,8 +77,10 @@ export default function LineLab() {
     const up = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft") keysRef.current.left = false;
       if (e.key === "ArrowRight") keysRef.current.right = false;
+      if (e.key === "ArrowUp") keysRef.current.up = false;
+      if (e.key === "ArrowDown") keysRef.current.down = false;
     };
-    const blur = () => (keysRef.current = { left: false, right: false, button: 0 });
+    const blur = () => (keysRef.current = { ...NO_KEYS });
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
@@ -94,9 +99,7 @@ export default function LineLab() {
       const dt = last === null ? 0 : (now - last) / 1000;
       last = now;
       if (dt > 0) {
-        const k = keysRef.current;
-        const dir: Dir = k.button || (k.left === k.right ? 0 : k.left ? -1 : 1);
-        const input = { dir, drop: dropRef.current };
+        const input = { ...keysToInput(keysRef.current), drop: dropRef.current };
         dropRef.current = false;
         setPlant((p) => runPlant(p, dt, input, speedRef.current));
       }
@@ -249,22 +252,28 @@ export default function LineLab() {
 
     // 인형뽑기 기계 (오른쪽)
     drawCabinet(ctx, SC, c);
-    for (const it of game.crane.pit) doll(game.kinds[it.id], game.defects[it.id], it.x, it.h / 2, 1, SC);
+    // 옆모습: 안쪽(-z) 인형부터 그려서 앞쪽 인형이 위에 보이게
+    for (const it of [...game.crane.pit].sort((a, b) => a.z - b.z)) doll(game.kinds[it.id], game.defects[it.id], it.x, it.h / 2, 1, SC);
     const ch = game.crane.held;
     drawClaw(ctx, SC, px, game.crane, c, (x, y) => doll(game.kinds[ch!.id], game.defects[ch!.id], x, y, 1, SC));
 
     // 검사 로봇팔
     const h = inspector.held;
     drawArm(ctx, S, px, inspector.q, inspector.gripper, h ? PRIZES[h.kind].w : null, c, (x, y) => doll(h!.kind, h!.defect, x, y));
+
+    // 위에서 본 지도 (앞뒤 위치) — 컨베이어 위 빈 곳
+    const mr = pitMapRange();
+    const m0 = S(0.2, 0.6), m1 = S(0.64, 0.6 - (0.44 * (mr.z1 - mr.z0)) / (mr.x1 - mr.x0));
+    drawPitMap(ctx, { x: m0.x, y: m0.y, w: m1.x - m0.x, h: m1.y - m0.y }, game.crane, (id) => game.kinds[id], c);
   }, [plant, size]);
 
   const { game } = plant;
   const canMove = !game.over && game.crane.phase === "ready";
   const running = !plant.finished;
 
-  const hold = (d: Dir) => {
-    keysRef.current.button = d;
-    setHeld(d);
+  const hold = (b: { dir: Dir; depth: Dir }) => {
+    keysRef.current.button = b;
+    setHeld(b);
   };
   return (
     <div className={styles.lab}>
@@ -279,30 +288,7 @@ export default function LineLab() {
       </div>
 
       <div className={styles.controls}>
-        <button
-          className={held === -1 ? styles.pressed : undefined}
-          disabled={!canMove}
-          aria-label="왼쪽으로 이동 (누르고 있기)"
-          onPointerDown={() => hold(-1)}
-          onPointerUp={() => hold(0)}
-          onPointerLeave={() => hold(0)}
-          onPointerCancel={() => hold(0)}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          ◀ 왼쪽
-        </button>
-        <button
-          className={held === 1 ? styles.pressed : undefined}
-          disabled={!canMove}
-          aria-label="오른쪽으로 이동 (누르고 있기)"
-          onPointerDown={() => hold(1)}
-          onPointerUp={() => hold(0)}
-          onPointerLeave={() => hold(0)}
-          onPointerCancel={() => hold(0)}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          오른쪽 ▶
-        </button>
+        <CraneMoveButtons held={held} hold={hold} disabled={!canMove} pressedClass={styles.pressed} />
         <button className={styles.primary} disabled={!canMove || game.attemptsLeft === 0} onClick={() => (dropRef.current = true)}>
           ⬇ 집기
         </button>
@@ -335,7 +321,7 @@ export default function LineLab() {
         </div>
       </div>
       <p className={styles.hint}>
-        키보드: <kbd>←</kbd> <kbd>→</kbd> 누르고 있는 동안 이동, <kbd>스페이스</kbd> 집기. 흠 있는 인형(눈 하나·물어뜯긴 자국)은
+        키보드: <kbd>←</kbd> <kbd>→</kbd> 좌우, <kbd>↑</kbd> <kbd>↓</kbd> 안쪽·앞쪽 (누르고 있는 동안 이동), <kbd>스페이스</kbd> 집기. 흠 있는 인형(눈 하나·물어뜯긴 자국)은
         검사에서 걸러져 0점이에요.
       </p>
       <NoticeBar notice={plant.notice} />

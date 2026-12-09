@@ -11,7 +11,9 @@ import { addGameToRecord } from "@/lib/crane/display";
 import { BagCard, DexCard, NoticeBar, SorterCard } from "./CraneCards";
 import cardStyles from "./CraneCards.module.css";
 import styles from "./CraneLab.module.css";
-import { drawArm, drawCabinet, drawClaw, drawDoll } from "./draw/scene";
+import { drawArm, drawCabinet, drawClaw, drawDoll, drawPitMap } from "./draw/scene";
+import CraneMoveButtons from "./CraneMoveButtons";
+import { type Dir, type HeldKeys, NO_KEYS, keysToInput, pitMapRange } from "@/lib/crane/input";
 import { useCraneRecord } from "./useCraneRecord";
 
 const WORLD = { minX: -0.55, maxX: 1.16, minY: -0.05, maxY: 0.64 };
@@ -21,14 +23,13 @@ function cssVar(el: Element, name: string) {
   return getComputedStyle(el).getPropertyValue(name).trim();
 }
 
-type Dir = -1 | 0 | 1;
 
 export default function CraneLab() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [arcade, setArcade] = useState<ArcadeState>(() => createArcade(2026)); // 첫 판은 고정 시드(서버·브라우저 화면 일치), 새 게임부터 무작위
   const [size, setSize] = useState({ w: 900, h: 380 });
-  const [held, setHeld] = useState<Dir>(0); // 화면 버튼으로 누르고 있는 방향 (표시용)
+  const [held, setHeld] = useState<{ dir: Dir; depth: Dir }>(NO_KEYS.button); // 화면 버튼으로 누르고 있는 방향 (표시용)
   const [gameKey, setGameKey] = useState(0); // 판 번호 (기록을 판마다 한 번만 저장)
   const { record, update } = useCraneRecord();
   const recordedRef = useRef(-1);
@@ -47,13 +48,8 @@ export default function CraneLab() {
   };
 
   // 입력: 키보드·버튼이 같이 쓰는 방향 / 집기(한 번만)
-  const keysRef = useRef({ left: false, right: false, button: 0 as Dir });
+  const keysRef = useRef<HeldKeys>({ ...NO_KEYS });
   const dropRef = useRef(false);
-  const dirNow = (): Dir => {
-    const k = keysRef.current;
-    if (k.button) return k.button;
-    return k.left === k.right ? 0 : k.left ? -1 : 1;
-  };
 
   // ── 캔버스 크기 ──
   useEffect(() => {
@@ -74,6 +70,8 @@ export default function CraneLab() {
       if (typing(e)) return;
       if (e.key === "ArrowLeft") keysRef.current.left = true;
       else if (e.key === "ArrowRight") keysRef.current.right = true;
+      else if (e.key === "ArrowUp") keysRef.current.up = true;
+      else if (e.key === "ArrowDown") keysRef.current.down = true;
       else if (e.key === " " && !e.repeat) dropRef.current = true;
       else return;
       e.preventDefault(); // 페이지 스크롤 막기
@@ -81,8 +79,10 @@ export default function CraneLab() {
     const up = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft") keysRef.current.left = false;
       if (e.key === "ArrowRight") keysRef.current.right = false;
+      if (e.key === "ArrowUp") keysRef.current.up = false;
+      if (e.key === "ArrowDown") keysRef.current.down = false;
     };
-    const blur = () => (keysRef.current = { left: false, right: false, button: 0 });
+    const blur = () => (keysRef.current = { ...NO_KEYS });
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
@@ -101,7 +101,7 @@ export default function CraneLab() {
       const dt = last === null ? 0 : (now - last) / 1000;
       last = now;
       if (dt > 0) {
-        const input = { dir: dirNow(), drop: dropRef.current };
+        const input = { ...keysToInput(keysRef.current), drop: dropRef.current };
         dropRef.current = false;
         setArcade((a) => runArcade(a, dt, input));
       }
@@ -210,7 +210,8 @@ export default function CraneLab() {
     drawCabinet(ctx, S, c);
 
     // 인형 더미
-    for (const it of crane.pit) doll(game.kinds[it.id], it.x, it.h / 2);
+    // 옆모습: 안쪽(-z) 인형부터 그려서 앞쪽 인형이 위에 보이게
+    for (const it of [...crane.pit].sort((a, b) => a.z - b.z)) doll(game.kinds[it.id], it.x, it.h / 2);
 
     // 미끄럼틀 위 인형 (출구 → 받침대)
     for (const ch of chute) {
@@ -227,15 +228,20 @@ export default function CraneLab() {
     // 정리 로봇팔
     const held = sorter.held;
     drawArm(ctx, S, px, sorter.q, sorter.gripper, held ? PRIZES[held.kind].w : null, c, (x, y) => doll(held!.kind, x, y));
+
+    // 위에서 본 지도 (앞뒤 위치) — 받침대 위 빈 곳
+    const mr = pitMapRange();
+    const m0 = S(-0.12, 0.63), m1 = S(0.32, 0.63 - (0.44 * (mr.z1 - mr.z0)) / (mr.x1 - mr.x0));
+    drawPitMap(ctx, { x: m0.x, y: m0.y, w: m1.x - m0.x, h: m1.y - m0.y }, crane, (id) => game.kinds[id], c);
   }, [arcade, size]);
 
   const { game } = arcade;
   const canMove = !game.over && game.crane.phase === "ready";
 
   // 화면 버튼: 누르고 있는 동안 이동 (이벤트 처리 안에서만 ref 를 바꿈)
-  const hold = (d: Dir) => {
-    keysRef.current.button = d;
-    setHeld(d);
+  const hold = (b: { dir: Dir; depth: Dir }) => {
+    keysRef.current.button = b;
+    setHeld(b);
   };
 
   return (
@@ -251,30 +257,7 @@ export default function CraneLab() {
       </div>
 
       <div className={styles.controls}>
-        <button
-          className={held === -1 ? styles.pressed : undefined}
-          disabled={!canMove}
-          aria-label="왼쪽으로 이동 (누르고 있기)"
-          onPointerDown={() => hold(-1)}
-          onPointerUp={() => hold(0)}
-          onPointerLeave={() => hold(0)}
-          onPointerCancel={() => hold(0)}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          ◀ 왼쪽
-        </button>
-        <button
-          className={held === 1 ? styles.pressed : undefined}
-          disabled={!canMove}
-          aria-label="오른쪽으로 이동 (누르고 있기)"
-          onPointerDown={() => hold(1)}
-          onPointerUp={() => hold(0)}
-          onPointerLeave={() => hold(0)}
-          onPointerCancel={() => hold(0)}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          오른쪽 ▶
-        </button>
+        <CraneMoveButtons held={held} hold={hold} disabled={!canMove} pressedClass={styles.pressed} />
         <button className={styles.primary} disabled={!canMove || game.attemptsLeft === 0} onClick={() => (dropRef.current = true)}>
           ⬇ 집기
         </button>
@@ -294,7 +277,7 @@ export default function CraneLab() {
         </div>
       </div>
       <p className={styles.hint}>
-        키보드: <kbd>←</kbd> <kbd>→</kbd> 누르고 있는 동안 이동, <kbd>스페이스</kbd> 집기. 인형 한가운데를 노릴수록 잘 잡혀요.
+        키보드: <kbd>←</kbd> <kbd>→</kbd> 좌우, <kbd>↑</kbd> <kbd>↓</kbd> 안쪽·앞쪽 (누르고 있는 동안 이동), <kbd>스페이스</kbd> 집기. 인형 한가운데를 노릴수록 잘 잡혀요.
       </p>
       <NoticeBar notice={arcade.notice} />
 
