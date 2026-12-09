@@ -22,6 +22,12 @@ import {
 import { sampleTransition, transitionDuration, transitionPath } from "@/lib/robotics/motion";
 import { type View, fitView, screenToWorld, worldToScreen } from "@/lib/robotics/view";
 import styles from "./ArmLab.module.css";
+import SimulatorShell from "./sim/SimulatorShell";
+import sim from "./sim/SimPanel.module.css";
+import Scene3D, { type PointerKind, type PointerRay } from "./three/Scene3D";
+import type { ArmView } from "./three/scenes/armScene";
+import { rayToPlaneZ0 } from "@/lib/robotics/pick";
+import { armChips } from "@/lib/robotics/simStatus";
 import { DEFAULT_LIMITS, type Gripper, previewPath } from "@/lib/robotics/program";
 import { type SpeedSample, pushSample } from "@/lib/robotics/speedLog";
 import SpeedChart, { SPEED_WINDOW } from "./SpeedChart";
@@ -56,12 +62,17 @@ const GRIP_MODES: { id: GripMode; label: string; desc: string }[] = [
 ];
 const WS_DOWN = fixedOrientationWorkspace(ARM, PHI_DOWN);
 
+const loadArmScene = () => import("./three/scenes/armScene");
+const VIEW_3D = { target: [0, 0.28, 0] as [number, number, number], camera: [0.35, 0.55, 1.5] as [number, number, number] };
+const HINTS = ["팔 끝(점선 원)을 끌면 따라와요", "빈 곳 왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대"];
+
 function cssVar(el: Element, name: string) {
   return getComputedStyle(el).getPropertyValue(name).trim();
 }
 
 export default function ArmLab() {
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // 2D 보기 칸 (3D/2D 전환으로 다시 생길 수 있음)
+  const [can3d, setCan3d] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View | null>(null);
   const trailRef = useRef<{ x: number; y: number }[]>([]);
@@ -119,17 +130,15 @@ export default function ArmLab() {
     (qi, i) => qi - ARM.limits[i][0] < NEAR_LIMIT || ARM.limits[i][1] - qi < NEAR_LIMIT,
   );
 
-  // ── 캔버스 크기: 부모 폭에 맞춤 ──
+  // ── 캔버스 크기: 장면 칸을 꽉 채움 ──
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
+    if (!wrapEl) return;
     const ro = new ResizeObserver(([entry]) => {
-      const w = Math.round(entry.contentRect.width);
-      setSize({ w, h: Math.round(Math.min(560, Math.max(320, w * 0.62))) });
+      setSize({ w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height) });
     });
-    ro.observe(el);
+    ro.observe(wrapEl);
     return () => ro.disconnect();
-  }, []);
+  }, [wrapEl]);
 
   // ── 끝점 자취 ──
   useEffect(() => {
@@ -469,6 +478,22 @@ export default function ArmLab() {
     draggingRef.current = false;
   };
 
+  // ── 3D 화면에서 팔 끝 끌기: 마우스 광선이 팔 평면(z = 0)과 만나는 점을 2D 끌기와 같은 계산에 ──
+  const onPointer3d = (kind: PointerKind, ray: PointerRay) => {
+    if (kind === "up") {
+      draggingRef.current = false;
+      return;
+    }
+    if (kind === "down") {
+      if (busy) return false;
+      draggingRef.current = true;
+      lockPhiRef.current = forwardKinematics(ARM, qRef.current).phi; // '각도 유지' 기준
+    }
+    if (!draggingRef.current) return;
+    const hit = rayToPlaneZ0(ray.origin, ray.dir);
+    if (hit) moveToWorld(hit); // 평면과 거의 평행하게 볼 때는 무시
+  };
+
   const cancelTransition = () => {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
@@ -534,29 +559,34 @@ export default function ArmLab() {
   };
 
   const singular = m < SINGULARITY_THRESHOLD;
+  const chips = armChips({
+    q,
+    mode,
+    play: { status: pb.status, active: pb.active },
+    problem: status.kind === "ok" ? null : status.kind,
+    singular,
+    nearLimit: nearLimit.some(Boolean),
+  });
 
-  return (
-    <section className={styles.lab}>
-      <div ref={wrapRef} className={styles.canvasWrap}>
-        <canvas
-          ref={canvasRef}
-          className={styles.canvas}
-          style={{ width: size.w, height: size.h }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          aria-label="로봇팔 작업 공간. 드래그하면 끝점이 따라옵니다."
-        />
-        <p className={styles.hint}>캔버스를 클릭하거나 드래그하면 그리퍼가 그 위치로 갑니다 (역기구학)</p>
+  // 3D 장면이 매 프레임 읽는 상태 (2D 그림과 같은 값)
+  const armView: ArmView = {
+    q,
+    gripper,
+    points: pointPositions,
+    active: activePoint,
+    error: errorPoint,
+    preview,
+    trail: [], // 자취는 3D 가 매 프레임 trailRef 에서 읽음
+    mode,
+    target: target && status.kind !== "ok" ? target : null,
+  };
+  const armViewRef = useRef(armView); // 처음 값이 있어서 3D 첫 프레임부터 그릴 수 있음
+  useEffect(() => {
+    armViewRef.current = armView;
+  });
 
-        <div className={`${styles.card} ${styles.speedCard}`}>
-          <h2 className={styles.cardTitle}>관절 속도 (재생 중)</h2>
-          <SpeedChart log={speedLog} limits={DEFAULT_LIMITS.joints.vMax} names={JOINT_NAMES} />
-        </div>
-      </div>
-
-      <div className={styles.panel}>
+  const jogTab = (
+    <div className={sim.stack}>
         <div className={styles.card}>
           <h2 className={styles.cardTitle}>그리퍼 방향 (드래그할 때)</h2>
           <div className={styles.segmented} role="radiogroup" aria-label="그리퍼 방향 모드">
@@ -608,39 +638,6 @@ export default function ArmLab() {
               홈 자세
             </button>
           </div>
-        </div>
-
-        <div className={styles.card}>
-          <h2 className={styles.cardTitle}>티칭 펜던트</h2>
-          <TeachPendant
-            points={program.points}
-            onChange={(next) => {
-              pb.clearError();
-              program.commit(next);
-            }}
-            onSaveCurrent={saveCurrentPoint}
-            notice={program.notice}
-            playback={{
-              status: pb.status,
-              active: pb.active,
-              error: pb.error,
-              loop,
-              onPlay: () => {
-                if (pb.status === "idle") beforePlay();
-                pb.play();
-              },
-              onPause: pb.pause,
-              onStep: () => {
-                if (pb.status === "idle") beforePlay();
-                pb.step();
-              },
-              onStop: pb.stop,
-              onToggleLoop: () => {
-                pb.clearError();
-                setLoop((v) => !v);
-              },
-            }}
-          />
         </div>
 
         <div className={styles.card}>
@@ -706,7 +703,104 @@ export default function ArmLab() {
             )}
           </ul>
         </div>
-      </div>
+    </div>
+  );
+
+  const teachTab = (
+    <div className={sim.stack}>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>티칭 펜던트</h2>
+          <TeachPendant
+            points={program.points}
+            onChange={(next) => {
+              pb.clearError();
+              program.commit(next);
+            }}
+            onSaveCurrent={saveCurrentPoint}
+            notice={program.notice}
+            playback={{
+              status: pb.status,
+              active: pb.active,
+              error: pb.error,
+              loop,
+              onPlay: () => {
+                if (pb.status === "idle") beforePlay();
+                pb.play();
+              },
+              onPause: pb.pause,
+              onStep: () => {
+                if (pb.status === "idle") beforePlay();
+                pb.step();
+              },
+              onStop: pb.stop,
+              onToggleLoop: () => {
+                pb.clearError();
+                setLoop((v) => !v);
+              },
+            }}
+          />
+        </div>
+
+    </div>
+  );
+
+  const view2d = (
+    <div ref={setWrapEl} className={sim.fill}>
+      <canvas
+        ref={canvasRef}
+        className={styles.canvas}
+        style={{ width: size.w, height: size.h, border: 0, borderRadius: 0 }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        aria-label="로봇팔 작업 공간. 드래그하면 끝점이 따라옵니다."
+      />
+    </div>
+  );
+
+  return (
+    <section aria-label="로봇팔 시뮬레이터">
+      <SimulatorShell
+        chips={chips.chips.map((c) => ({
+          id: c.id,
+          tone: c.tone,
+          label: (
+            <>
+              {c.name} <b>{c.value}</b>
+            </>
+          ),
+        }))}
+        chipsSummary={chips.summary}
+        can3d={can3d}
+        view2d={view2d}
+        view3d={
+          <Scene3D
+            load={loadArmScene}
+            state={() => ({ ...armViewRef.current, trail: trailRef.current })}
+            view={VIEW_3D}
+            onFail={() => setCan3d(false)}
+            fallback={view2d}
+            ariaLabel="로봇팔 3D 장면. 팔 끝을 끌어 움직이고, 빈 곳을 끌어 화면을 돌릴 수 있어요."
+            onPointer={onPointer3d}
+          />
+        }
+        hints={HINTS}
+        tabs={[
+          { id: "jog", label: "조그", content: jogTab },
+          { id: "teach", label: "티칭 펜던트", content: teachTab },
+          {
+            id: "speed",
+            label: "속도 그래프",
+            content: (
+              <div className={styles.card}>
+                <h2 className={styles.cardTitle}>관절 속도 (재생 중)</h2>
+                <SpeedChart log={speedLog} limits={DEFAULT_LIMITS.joints.vMax} names={JOINT_NAMES} />
+              </div>
+            ),
+          },
+        ]}
+      />
     </section>
   );
 }

@@ -24,6 +24,15 @@ export interface SceneModule<P, S> {
   build(scene: THREE.Scene): P;
   update(parts: P, state: S, dt: number, env: SceneEnv): void;
   labels?(parts: P, state: S): Label[];
+  /** 끌 수 있는 손잡이 (있으면 그 근처를 눌렀을 때 화면 회전 대신 onPointer 로 끌기) */
+  grabPoint?(parts: P, state: S): V3;
+}
+
+export type PointerKind = "down" | "move" | "up";
+/** 마우스 광선: 카메라 위치에서 누른 화면 점을 향하는 방향 */
+export interface PointerRay {
+  origin: V3;
+  dir: V3;
 }
 
 interface Props<P, S> {
@@ -36,20 +45,22 @@ interface Props<P, S> {
   /** 3D가 준비될 때까지 보여 줄 것 (2D 보기) */
   fallback: ReactNode;
   ariaLabel: string;
+  /** 손잡이를 끌 때 (down 에서 false 를 돌려주면 끌기 안 함, 화면 회전도 안 함) */
+  onPointer?: (kind: PointerKind, ray: PointerRay) => boolean | void;
 }
 
 /**
  * 3D 장면 칸: three 와 장면 모듈을 페이지가 뜬 뒤 불러와 반복 그리기.
  * 계산 상태는 state() 로 매 프레임 읽고 update 에 그대로 넘김 (3D 전용 움직임 없음)
  */
-export default function Scene3D<P, S>({ load, state, view, onFail, fallback, ariaLabel }: Props<P, S>) {
+export default function Scene3D<P, S>({ load, state, view, onFail, fallback, ariaLabel, onPointer }: Props<P, S>) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   // 바뀌어도 장면을 다시 만들지 않도록 최신 값만 ref 로
-  const latest = useRef({ load, state, onFail, view });
+  const latest = useRef({ load, state, onFail, view, onPointer });
   useEffect(() => {
-    latest.current = { load, state, onFail, view };
+    latest.current = { load, state, onFail, view, onPointer };
   });
 
   useEffect(() => {
@@ -62,7 +73,7 @@ export default function Scene3D<P, S>({ load, state, view, onFail, fallback, ari
 
     (async () => {
       try {
-        const [{ createStage }, { toScreen }, THREE, mod] = await Promise.all([
+        const [{ createStage }, { isGrab, toScreen }, THREE, mod] = await Promise.all([
           import("./stage"),
           import("./labels"),
           import("three"),
@@ -75,6 +86,44 @@ export default function Scene3D<P, S>({ load, state, view, onFail, fallback, ari
         const els = new Map<string, HTMLDivElement>();
         const v = new THREE.Vector3();
         let last = performance.now();
+
+        // ── 손잡이 끌기: 캔버스보다 먼저(capture) 받아서, 잡았으면 화면 회전을 끔 ──
+        const raycaster = new THREE.Raycaster();
+        const ndc = new THREE.Vector2();
+        let dragging: number | null = null;
+        const rayAt = (e: PointerEvent): PointerRay => {
+          const r = host.getBoundingClientRect();
+          ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+          raycaster.setFromCamera(ndc, stage.camera);
+          const { origin: o, direction: d } = raycaster.ray;
+          return { origin: [o.x, o.y, o.z], dir: [d.x, d.y, d.z] };
+        };
+        const down = (e: PointerEvent) => {
+          const cb = latest.current.onPointer;
+          if (!cb || !mod.grabPoint || dragging !== null) return;
+          const r = host.getBoundingClientRect();
+          v.set(...mod.grabPoint(parts, latest.current.state())).project(stage.camera);
+          if (!isGrab({ x: e.clientX - r.left, y: e.clientY - r.top }, toScreen(v, r.width, r.height))) return;
+          if (cb("down", rayAt(e)) === false) return;
+          dragging = e.pointerId;
+          stage.controls.enabled = false;
+          host.setPointerCapture(e.pointerId);
+          e.stopPropagation();
+        };
+        const move = (e: PointerEvent) => {
+          if (e.pointerId !== dragging) return;
+          latest.current.onPointer?.("move", rayAt(e));
+        };
+        const up = (e: PointerEvent) => {
+          if (e.pointerId !== dragging) return;
+          dragging = null;
+          stage.controls.enabled = true;
+          latest.current.onPointer?.("up", rayAt(e));
+        };
+        host.addEventListener("pointerdown", down, true);
+        host.addEventListener("pointermove", move);
+        host.addEventListener("pointerup", up);
+        host.addEventListener("pointercancel", up);
 
         const frame = (now: number) => {
           const dt = Math.min((now - last) / 1000, 0.1);
@@ -115,6 +164,10 @@ export default function Scene3D<P, S>({ load, state, view, onFail, fallback, ari
         setReady(true);
         cleanup = () => {
           cancelAnimationFrame(raf);
+          host.removeEventListener("pointerdown", down, true);
+          host.removeEventListener("pointermove", move);
+          host.removeEventListener("pointerup", up);
+          host.removeEventListener("pointercancel", up);
           for (const el of els.values()) el.remove();
           stage.dispose();
         };
