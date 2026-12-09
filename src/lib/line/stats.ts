@@ -25,10 +25,13 @@ export interface LineSummary {
 }
 
 export function summarizeLine(p: PlantState): LineSummary {
-  const recs = p.inspector.records;
+  const held = p.inspector.held;
+  // 기록은 촬영 직후 생기지만 칸에 놓이는 건 그 뒤: 로봇 손에 있는 동안은 '든 것'으로만 세고 실적엔 아직 넣지 않음
+  const all = p.inspector.records;
+  const inHand = held !== null && all.length > 0 && all[all.length - 1].doll.id === held.id;
+  const recs = inHand ? all.slice(0, -1) : all;
   const shipped = recs.filter((r) => r.bin !== "reject").length;
   const n = recs.length;
-  const held = p.inspector.held;
 
   const lotNums = new Set<number>([...recs.map((r) => r.doll.lot), ...p.boxes.boxes.map((b) => b.lot)]);
   if (held) lotNums.add(held.lot);

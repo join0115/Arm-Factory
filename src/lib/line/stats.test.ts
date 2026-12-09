@@ -38,4 +38,26 @@ describe("summarizeLine — 라인 실적", () => {
       { lot: 2, total: 1, shipped: 1, rejected: 0, status: "done" },
     ]);
   });
+
+  it("촬영 끝 ~ 칸에 놓기 전(옮기는 중): 그 인형은 한 번만 세고, 실적은 놓은 뒤에 집계", () => {
+    const p0 = createPlant(1);
+    const records = [
+      rec(1, 1, ["common", "none"], ["common", "none"], "common"),
+      rec(2, 2, ["rare", "none"], ["rare", "none"], "rare"), // 방금 찍음, 아직 로봇 손에
+    ];
+    const inspector = {
+      ...p0.inspector,
+      phase: "move" as const,
+      held: records[1].doll,
+      target: "rare" as const,
+      records,
+      bins: { ...p0.inspector.bins, common: [records[0].doll] },
+    };
+    const s = summarizeLine({ ...p0, time: 60, boxes: { boxes: [], nextLot: 3 }, inspector });
+    expect(s).toMatchObject({ shipped: 1, rejected: 0, misjudged: 0, accuracy: 1, yieldRate: 1 });
+    expect(s.lots).toEqual([
+      { lot: 1, total: 1, shipped: 1, rejected: 0, status: "done" },
+      { lot: 2, total: 1, shipped: 0, rejected: 0, status: "unloading" },
+    ]);
+  });
 });

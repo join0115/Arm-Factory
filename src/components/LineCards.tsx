@@ -6,7 +6,7 @@ import { hueDistance } from "@/lib/factory/vision";
 import { ATTEMPTS, MAX_SCORE } from "@/lib/crane/game";
 import { type DollKind, PRIZES } from "@/lib/crane/prizes";
 import { DOLL_HUE, DOLL_IMAGE_SIZE, DOLL_INSPECT } from "@/lib/line/dollVision";
-import { SHOOT_TIME } from "@/lib/line/inspector";
+import { SHOOT_TIME, binFor } from "@/lib/line/inspector";
 import { BIN_LABEL, DEFECT_LABEL, type PlantState, shippedScore } from "@/lib/line/plant";
 import type { LineSummary, LotSummary } from "@/lib/line/stats";
 import { DollIcon } from "./CraneCards";
@@ -79,7 +79,7 @@ export function LineCameraCard({ p }: { p: PlantState }) {
   const asymOk = r.asym <= DOLL_INSPECT.asymMax;
   const dHue = r.kind ? hueDistance(r.hue, DOLL_HUE[r.kind]) : null;
   const verdictText = r.kind ? `${PRIZES[r.kind].name} · ${DEFECT_LABEL[r.defect]}` : DEFECT_LABEL[r.defect];
-  const bin = r.defect === "none" && r.kind ? r.kind : "reject";
+  const bin = binFor(r); // 검사 로봇과 같은 함수로 칸 결정
 
   return (
     <section className={styles.card} aria-label="검사 카메라">

@@ -3,6 +3,7 @@ import { DEFAULT_CRANE as C } from "../crane/crane";
 import { ATTEMPTS } from "../crane/game";
 import { PRIZES } from "../crane/prizes";
 import { boxCount } from "./boxes";
+import { summarizeLine } from "./stats";
 import { DEFECT_RATE, type PlantState, createPlant, runPlant, shippedScore, stepPlant } from "./plant";
 
 const DT = 1 / 60;
@@ -60,6 +61,19 @@ describe("크레인 → 상자 → 컨베이어 → 검사 로봇", () => {
   it("어느 순간에도 인형 보존: 잡은 수 = 상자 + 로봇이 든 것 + 4개 칸", () => {
     const p = playAll(11, (q) => expect(inLine(q)).toBe(q.game.caught.length));
     expect(p.game.caught.length).toBeGreaterThan(0);
+  });
+
+  it("화면 실적도 어느 순간에나 실제와 같음: 로트 합계 = 라인 안 인형, 출하·불량함 = 칸에 놓인 수", () => {
+    let checked = 0;
+    playAll(11, (q) => {
+      const s = summarizeLine(q);
+      expect(s.lots.reduce((a, l) => a + l.total, 0)).toBe(inLine(q));
+      const b = q.inspector.bins;
+      expect(s.shipped).toBe(b.common.length + b.uncommon.length + b.rare.length);
+      expect(s.rejected).toBe(b.reject.length);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(1000);
   });
 
   it("파이프라인: 게임이 끝나기 전에 검사 기록이 생김 (뽑는 동안 공장이 같이 돎)", () => {
