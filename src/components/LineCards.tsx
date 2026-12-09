@@ -23,42 +23,75 @@ const STATUS_LABEL: Record<LotSummary["status"], string> = {
   done: "완료",
 };
 
+type Shot = NonNullable<PlantState["inspector"]["lastShot"]>;
+
+/** 촬영 이미지(48×48)를 zoom 배로 그리기, outline: 카메라가 인형으로 본 영역 테두리 */
+function drawShot(canvas: HTMLCanvasElement, shot: Shot, zoom: number, outline: boolean) {
+  const N = DOLL_IMAGE_SIZE;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = N * zoom * dpr;
+  canvas.height = N * zoom * dpr;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const d = shot.image.data;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = (y * N + x) * 3;
+      ctx.fillStyle = `rgb(${d[i]} ${d[i + 1]} ${d[i + 2]})`;
+      ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
+    }
+  }
+  if (!outline || !shot.result.mask.length) return;
+  const segs = maskOutline(shot.result.mask, N, N);
+  for (const [w, color] of [[3, "rgba(0,0,0,0.75)"], [1.5, "#ffffff"]] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.lineCap = "square";
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2] of segs) {
+      ctx.moveTo(x1 * zoom, y1 * zoom);
+      ctx.lineTo(x2 * zoom, y2 * zoom);
+    }
+    ctx.stroke();
+  }
+}
+
+/** 시뮬레이터 왼쪽 아래 작은 창: 마지막 촬영 + 판정 한 줄 */
+export function VisionThumb({ p, className, okClass, ngClass }: { p: PlantState; className: string; okClass: string; ngClass: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const shot = p.inspector.lastShot;
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    if (shot) drawShot(c, shot, 3, false);
+    else {
+      const ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#1a1c22";
+        ctx.fillRect(0, 0, c.width, c.height);
+      }
+    }
+  }, [shot]);
+  const bin = shot ? binFor(shot.result) : null;
+  return (
+    <div className={className}>
+      <h4>📷 비전 카메라 ({DOLL_IMAGE_SIZE}×{DOLL_IMAGE_SIZE})</h4>
+      <canvas ref={canvasRef} width={144} height={144} style={{ width: 144, height: 144 }} aria-hidden="true" />
+      <p className={bin === null ? undefined : bin === "reject" ? ngClass : okClass}>
+        {shot ? `${bin === "reject" ? "✕" : "✓"} ${BIN_LABEL[bin!]} (L-${shot.doll.lot})` : "아직 촬영 전"}
+      </p>
+    </div>
+  );
+}
+
 export function LineCameraCard({ p }: { p: PlantState }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shot = p.inspector.lastShot;
 
   // 촬영 이미지를 픽셀 그대로 확대 + 카메라가 '인형'으로 본 영역 테두리 (구멍 = 눈)
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !shot) return;
-    const N = DOLL_IMAGE_SIZE;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = N * ZOOM * dpr;
-    canvas.height = N * ZOOM * dpr;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const d = shot.image.data;
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const i = (y * N + x) * 3;
-        ctx.fillStyle = `rgb(${d[i]} ${d[i + 1]} ${d[i + 2]})`;
-        ctx.fillRect(x * ZOOM, y * ZOOM, ZOOM, ZOOM);
-      }
-    }
-    if (!shot.result.mask.length) return;
-    const segs = maskOutline(shot.result.mask, N, N);
-    for (const [w, color] of [[3, "rgba(0,0,0,0.75)"], [1.5, "#ffffff"]] as const) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = w;
-      ctx.lineCap = "square";
-      ctx.beginPath();
-      for (const [x1, y1, x2, y2] of segs) {
-        ctx.moveTo(x1 * ZOOM, y1 * ZOOM);
-        ctx.lineTo(x2 * ZOOM, y2 * ZOOM);
-      }
-      ctx.stroke();
-    }
+    if (canvasRef.current && shot) drawShot(canvasRef.current, shot, ZOOM, true);
   }, [shot]);
 
   if (!shot) {
@@ -66,7 +99,7 @@ export function LineCameraCard({ p }: { p: PlantState }) {
       <section className={styles.card} aria-label="카메라 화면">
         <h2 className={styles.title}>📷 검사 카메라</h2>
         <p className={styles.empty}>
-          아직 찍은 인형이 없어요. 인형 3개가 상자에 차면 컨베이어로 오고, 로봇이 하나씩 카메라 위에 {SHOOT_TIME}초 멈춰 찍어요.
+          아직 찍은 인형이 없어요. 뽑은 인형은 상자에 담겨 바로 컨베이어로 오고, 로봇이 하나씩 카메라 위에 {SHOOT_TIME}초 멈춰 찍어요.
         </p>
       </section>
     );
@@ -149,7 +182,7 @@ export function LotCard({ s }: { s: LineSummary }) {
           </li>
         ))}
       </ul>
-      <p className={styles.legend}>상자 하나 = 로트 하나. 인형 3개가 차면 출발하고, 불량이 나오면 어느 상자에서 나왔는지 바로 알 수 있어요.</p>
+      <p className={styles.legend}>상자 하나 = 로트 하나. 인형을 뽑으면 바로 상자에 담겨 출발하고, 불량이 나오면 어느 상자에서 나왔는지 바로 알 수 있어요.</p>
     </section>
   );
 }

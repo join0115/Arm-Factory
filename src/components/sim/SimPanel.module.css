@@ -1,0 +1,112 @@
+/* 시뮬레이터 화면 공용: 장면 칸을 꽉 채우는 2D 보기, 오른쪽 패널 안 구역 */
+.fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.sec {
+  background: var(--sim-panel2, #1c2128);
+  border: 1px solid var(--sim-line, #2a313a);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.sec h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--sim-muted, #8b95a3);
+  font-weight: 600;
+}
+
+.sec:last-child {
+  margin-bottom: 0;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.steps span {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #232a33;
+  color: var(--sim-muted, #8b95a3);
+  font-size: 12px;
+}
+
+.steps .now {
+  background: var(--sim-accent, #3b82f6);
+  color: #fff;
+}
+
+.grid10 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.cell {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 12px;
+  border: 2px solid #39424d;
+  color: var(--sim-muted, #8b95a3);
+}
+
+.cell.ok {
+  border-color: var(--sim-ok, #22c55e);
+  color: var(--sim-ok, #22c55e);
+}
+
+.cell.ng {
+  border-color: var(--sim-ng, #ef4444);
+  color: var(--sim-ng, #ef4444);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inset h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--sim-muted, #8b95a3);
+  font-weight: 600;
+}
+
+.inset canvas {
+  display: block;
+  border-radius: 4px;
+  image-rendering: pixelated;
+}
+
+.inset p {
+  margin: 6px 0 0;
+  font-weight: 700;
+  font-size: 12px;
+  max-width: 144px;
+}
+
+.ok {
+  color: var(--sim-ok, #22c55e);
+}
+
+.ng {
+  color: var(--sim-ng, #ef4444);
+}
+
+@media (max-width: 900px) {
+  .inset canvas {
+    width: 96px !important;
+    height: 96px !important;
+  }
+}

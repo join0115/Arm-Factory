@@ -11,6 +11,43 @@
   --sim-ng: #ef4444;
   --sim-warn: #f2c230;
 
+  /* 안에 들어가는 카드·2D 그림도 시뮬레이터 색으로 (사이트 밝은/어두운 모드와 상관없이 어두운 값) */
+  --background: #0f1216;
+  --foreground: #e6e9ee;
+  --surface: #1c2128;
+  --border: #2a313a;
+  --muted: #8b95a3;
+  --accent: #60a5fa;
+  --on-accent: #0b1220;
+  --ok: #4ade80;
+  --warn: #fb923c;
+  --danger: #f87171;
+  --canvas-bg: #111620;
+  --canvas-grid: #1b2230;
+  --reach: #60a5fa;
+  --trail: #1e40af;
+  --joint: #cbd5e1;
+  --link-1: #3b82f6;
+  --link-2: #0d9488;
+  --link-3: #8b5cf6;
+  --doll-common: #3b82f6;
+  --doll-uncommon: #db2777;
+  --doll-rare: #d97706;
+  --doll-eye: #0d1014;
+  --glass: rgba(96, 165, 250, 0.06);
+  --frame: #94a3b8;
+  --rail: #64748b;
+  --metal: #cbd5e1;
+  --belt: #2a303a;
+  --belt-mark: #4b5563;
+  --roller: #64748b;
+  --bin: #94a3b8;
+  --sensor-on: #fb923c;
+  --camera: #cbd5e1;
+  --camera-cone: rgba(96, 165, 250, 0.1);
+  --camera-flash: rgba(96, 165, 250, 0.3);
+  color-scheme: dark;
+
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   height: clamp(540px, calc(100vh - 150px), 900px);

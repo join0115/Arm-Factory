@@ -10,8 +10,11 @@ import { type PlantState, createPlant, runPlant, shippedScore } from "@/lib/line
 import { summarizeLine } from "@/lib/line/stats";
 import { NoticeBar } from "./CraneCards";
 import styles from "./CraneLab.module.css";
-import lineStyles from "./LineCards.module.css";
-import { LineCameraCard, LineStatsCard, LotCard, ResultCard } from "./LineCards";
+import { LineCameraCard, LineStatsCard, LotCard, ResultCard, VisionThumb } from "./LineCards";
+import SimulatorShell from "./sim/SimulatorShell";
+import sim from "./sim/SimPanel.module.css";
+import Scene3D from "./three/Scene3D";
+import { INSPECT_STEPS, lineChips, resultCells } from "@/lib/line/simStatus";
 import { RankingCard } from "./LineRanking";
 import { drawArm, drawCabinet, drawClaw, drawDoll, drawPitMap } from "./draw/scene";
 import CraneMoveButtons from "./CraneMoveButtons";
@@ -23,12 +26,17 @@ const BOX_H = 0.08;
 
 type Speed = 1 | 2 | 4;
 
+const loadLineScene = () => import("./three/scenes/lineScene");
+const VIEW_3D = { target: [0.42, 0.12, 0] as [number, number, number], camera: [0.95, 0.85, 1.55] as [number, number, number] };
+const HINTS = ["왼쪽 드래그: 회전", "오른쪽 드래그: 이동", "휠: 확대", "← → ↑ ↓ 이동 · 스페이스 집기"];
+
 function cssVar(el: Element, name: string) {
   return getComputedStyle(el).getPropertyValue(name).trim();
 }
 
 export default function LineLab() {
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // 2D 보기 칸 (3D/2D 전환으로 다시 생길 수 있음)
+  const [can3d, setCan3d] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [plant, setPlant] = useState<PlantState>(() => createPlant(2026)); // 첫 판은 고정 시드(서버·브라우저 화면 일치)
   const [size, setSize] = useState({ w: 1000, h: 340 });
@@ -36,6 +44,11 @@ export default function LineLab() {
   const [speed, setSpeed] = useState<Speed>(1);
   const [gameKey, setGameKey] = useState(0); // 판 번호 (기록·랭킹 저장을 판마다 한 번만)
   const summary = useMemo(() => summarizeLine(plant), [plant]);
+  const status = useMemo(() => lineChips(plant, summary), [plant, summary]);
+  const plantRef = useRef(plant); // 3D 장면이 매 프레임 읽음
+  useEffect(() => {
+    plantRef.current = plant;
+  }, [plant]);
 
   const keysRef = useRef<HeldKeys>({ ...NO_KEYS });
   const dropRef = useRef(false);
@@ -49,17 +62,15 @@ export default function LineLab() {
     setGameKey((k) => k + 1);
   };
 
-  // ── 캔버스 크기: 라인이 가로로 길어서 높이는 폭의 약 1/3 ──
+  // ── 캔버스 크기: 장면 칸을 꽉 채움 ──
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
+    if (!wrapEl) return;
     const ro = new ResizeObserver(([entry]) => {
-      const w = Math.round(entry.contentRect.width);
-      setSize({ w, h: Math.round(Math.min(460, Math.max(180, w * 0.36))) });
+      setSize({ w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height) });
     });
-    ro.observe(el);
+    ro.observe(wrapEl);
     return () => ro.disconnect();
-  }, []);
+  }, [wrapEl]);
 
   // ── 키보드: ← → 누르는 동안 이동, 스페이스 집기 (글자 입력 칸에서는 무시) ──
   useEffect(() => {
@@ -275,66 +286,120 @@ export default function LineLab() {
     keysRef.current.button = b;
     setHeld(b);
   };
+  const view2d = (
+    <div ref={setWrapEl} className={sim.fill}>
+      <canvas
+        ref={canvasRef}
+        className={styles.canvas}
+        style={{ width: size.w, height: size.h }}
+        role="img"
+        aria-label={`통합 라인: 남은 시도 ${game.attemptsLeft}번, 상자 ${plant.boxes.boxes.length}개, 검사 ${summary.shipped + summary.rejected}개, 출하 점수 ${shippedScore(plant)}점`}
+      />
+    </div>
+  );
+
+  const runTab = (
+    <div className={sim.stack}>
+      <section className={sim.sec} aria-label="조작반">
+        <h3>조작반</h3>
+        <div className={styles.controls}>
+          <CraneMoveButtons held={held} hold={hold} disabled={!canMove} pressedClass={styles.pressed} />
+          <button className={styles.primary} disabled={!canMove || game.attemptsLeft === 0} onClick={() => (dropRef.current = true)}>
+            ⬇ 집기
+          </button>
+          <span role="group" aria-label="배속">
+            {([1, 2, 4] as Speed[]).map((v) => (
+              <button
+                key={v}
+                className={speed === v && running ? styles.pressed : undefined}
+                disabled={!running}
+                aria-pressed={speed === v}
+                onClick={() => setSpeed(v)}
+              >
+                {v}×
+              </button>
+            ))}
+          </span>
+          <div className={styles.status}>
+            <span>
+              남은 시도{" "}
+              <span className={styles.dots} role="img" aria-label={`${game.attemptsLeft}번`}>
+                {Array.from({ length: ATTEMPTS }, (_, i) => (
+                  <span key={i} className={i < game.attemptsLeft ? styles.dot : styles.dotUsed} />
+                ))}
+              </span>
+            </span>
+            <span className={styles.score}>
+              출하 점수 <b>{shippedScore(plant)}</b>
+            </span>
+            <button onClick={restart}>↺ 새 게임</button>
+          </div>
+        </div>
+        <p className={styles.hint}>
+          키보드: <kbd>←</kbd> <kbd>→</kbd> 좌우, <kbd>↑</kbd> <kbd>↓</kbd> 안쪽·앞쪽, <kbd>스페이스</kbd> 집기. 흠 있는 인형(눈 하나·물어뜯긴
+          자국)은 검사에서 걸러져 0점이에요.
+        </p>
+      </section>
+      <NoticeBar notice={plant.notice} />
+      <section className={sim.sec} aria-label="공정 진행">
+        <h3>공정 진행 (검사 로봇)</h3>
+        <div className={sim.steps}>
+          {INSPECT_STEPS.map((st) => (
+            <span key={st.id} className={plant.inspector.phase === st.id ? sim.now : undefined}>
+              {st.label}
+            </span>
+          ))}
+        </div>
+      </section>
+      <section className={sim.sec} aria-label="이번 판 검사 결과">
+        <h3>검사 결과 (이번 판)</h3>
+        <div className={sim.grid10}>
+          {resultCells(plant).map((r, i) => (
+            <div key={i} className={`${sim.cell} ${r ? sim[r] : ""}`}>
+              {r === "ok" ? "OK" : r === "ng" ? "NG" : i + 1}
+            </div>
+          ))}
+        </div>
+      </section>
+      <ResultCard p={plant} s={summary} onRestart={restart} />
+    </div>
+  );
+
   return (
     <div className={styles.lab}>
-      <div ref={wrapRef} className={styles.canvasWrap}>
-        <canvas
-          ref={canvasRef}
-          className={styles.canvas}
-          style={{ width: size.w, height: size.h }}
-          role="img"
-          aria-label={`통합 라인: 남은 시도 ${game.attemptsLeft}번, 상자 ${plant.boxes.boxes.length}개, 검사 ${summary.shipped + summary.rejected}개, 출하 점수 ${shippedScore(plant)}점`}
-        />
-      </div>
-
-      <div className={styles.controls}>
-        <CraneMoveButtons held={held} hold={hold} disabled={!canMove} pressedClass={styles.pressed} />
-        <button className={styles.primary} disabled={!canMove || game.attemptsLeft === 0} onClick={() => (dropRef.current = true)}>
-          ⬇ 집기
-        </button>
-        <span role="group" aria-label="배속">
-          {([1, 2, 4] as Speed[]).map((v) => (
-            <button
-              key={v}
-              className={speed === v && running ? styles.pressed : undefined}
-              disabled={!running}
-              aria-pressed={speed === v}
-              onClick={() => setSpeed(v)}
-            >
-              {v}×
-            </button>
-          ))}
-        </span>
-        <div className={styles.status}>
-          <span>
-            남은 시도{" "}
-            <span className={styles.dots} role="img" aria-label={`${game.attemptsLeft}번`}>
-              {Array.from({ length: ATTEMPTS }, (_, i) => (
-                <span key={i} className={i < game.attemptsLeft ? styles.dot : styles.dotUsed} />
-              ))}
-            </span>
-          </span>
-          <span className={styles.score}>
-            출하 점수 <b>{shippedScore(plant)}</b>
-          </span>
-          <button onClick={restart}>↺ 새 게임</button>
-        </div>
-      </div>
-      <p className={styles.hint}>
-        키보드: <kbd>←</kbd> <kbd>→</kbd> 좌우, <kbd>↑</kbd> <kbd>↓</kbd> 안쪽·앞쪽 (누르고 있는 동안 이동), <kbd>스페이스</kbd> 집기. 흠 있는 인형(눈 하나·물어뜯긴 자국)은
-        검사에서 걸러져 0점이에요.
-      </p>
-      <NoticeBar notice={plant.notice} />
-
-      <div className={lineStyles.cards}>
-        <div className={lineStyles.wide}>
-          <LineCameraCard p={plant} />
-        </div>
-        <ResultCard p={plant} s={summary} onRestart={restart} />
-        <RankingCard p={plant} gameKey={gameKey} />
-        <LineStatsCard p={plant} s={summary} />
-        <LotCard s={summary} />
-      </div>
+      <SimulatorShell
+        chips={status.chips.map((c) => ({
+          id: c.id,
+          tone: c.tone,
+          label: (
+            <>
+              {c.name} <b>{c.value}</b>
+            </>
+          ),
+        }))}
+        chipsSummary={status.summary}
+        can3d={can3d}
+        view2d={view2d}
+        view3d={
+          <Scene3D
+            load={loadLineScene}
+            state={() => plantRef.current}
+            view={VIEW_3D}
+            onFail={() => setCan3d(false)}
+            fallback={view2d}
+            ariaLabel="통합 라인 3D 장면. 마우스로 돌려 보고 확대할 수 있어요."
+          />
+        }
+        inset={<VisionThumb p={plant} className={sim.inset} okClass={sim.ok} ngClass={sim.ng} />}
+        hints={HINTS}
+        tabs={[
+          { id: "run", label: "운전", content: runTab },
+          { id: "cam", label: "카메라", content: <LineCameraCard p={plant} /> },
+          { id: "stat", label: "실적", content: <LineStatsCard p={plant} s={summary} /> },
+          { id: "lot", label: "로트", content: <LotCard s={summary} /> },
+          { id: "rank", label: "🏆", content: <RankingCard p={plant} gameKey={gameKey} /> },
+        ]}
+      />
     </div>
   );
 }
