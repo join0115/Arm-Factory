@@ -28,13 +28,20 @@ describe("supabase/schema.sql 보안 규칙", () => {
     expect(sql).not.toMatch(/on public\.games[^;]*for (update|delete|all)/);
   });
 
-  it("게임 규칙과 같은 숫자로 점수 검사: 시도 수, 점수 범위, 인형별 점수", () => {
+  it("출하 점수 기준(/line): 검사 통과 인형만 점수, 불량함 포함 합계는 시도 수 이하", () => {
     expect(sql).toContain(`attempts = ${ATTEMPTS}`);
     expect(sql).toContain(`score between 0 and ${MAX_SCORE}`);
     expect(sql).toContain(
-      `score = common * ${PRIZES.common.points} + uncommon * ${PRIZES.uncommon.points} + rare * ${PRIZES.rare.points}`,
+      `score = passed_common * ${PRIZES.common.points} + passed_uncommon * ${PRIZES.uncommon.points} + passed_rare * ${PRIZES.rare.points}`,
     );
-    expect(sql).toContain(`common + uncommon + rare <= ${ATTEMPTS}`);
+    expect(sql).toContain(`passed_common + passed_uncommon + passed_rare + rejected <= ${ATTEMPTS}`);
+  });
+
+  it("인형 수 열은 모두 0 이상, 예전 열(common·uncommon·rare)은 없음", () => {
+    for (const col of ["passed_common", "passed_uncommon", "passed_rare", "rejected"]) {
+      expect(sql, col).toContain(`${col} int not null check (${col} >= 0)`);
+    }
+    expect(sql).not.toMatch(/^\s*(common|uncommon|rare) int/m);
   });
 
   it("랭킹 함수는 검색 경로를 고정 (security definer 함수의 알려진 위험 방지)", () => {

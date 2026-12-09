@@ -1,7 +1,8 @@
 -- ============================================================
--- Arm Factory 인형뽑기 — Supabase 테이블 + 보안 규칙
+-- Arm Factory 전체 라인(/line) — Supabase 테이블 + 보안 규칙
 -- Supabase 대시보드 > SQL Editor 에 통째로 붙여넣고 Run.
 -- 여러 번 실행해도 안전하게 작성 (if not exists / drop ... if exists)
+-- 점수 = 검사를 통과해 진열대에 놓인 인형만 (불량함은 0점)
 -- 숫자 규칙은 src/lib/crane/game.ts·prizes.ts 와 같아야 함 (schema.test.ts 가 검사)
 -- ============================================================
 
@@ -27,20 +28,22 @@ create policy "본인 닉네임 바꾸기" on public.profiles
   for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
 -- ── 2. 판 결과 (한 판 = 1줄, 저장 후 고치기·지우기 불가) ──
+-- passed_* = 검사 통과(출하) 인형 수, rejected = 불량함에 간 인형 수
 create table if not exists public.games (
   id bigint generated always as identity primary key,
   user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
   attempts int not null,
   score int not null,
-  common int not null check (common >= 0),
-  uncommon int not null check (uncommon >= 0),
-  rare int not null check (rare >= 0),
+  passed_common int not null check (passed_common >= 0),
+  passed_uncommon int not null check (passed_uncommon >= 0),
+  passed_rare int not null check (passed_rare >= 0),
+  rejected int not null check (rejected >= 0),
   created_at timestamptz not null default now(),
   -- 서버 검사: 화면을 거치지 않고 직접 보내도 규칙에 안 맞으면 거절
   constraint games_attempts check (attempts = 10),
   constraint games_score_range check (score between 0 and 50),
-  constraint games_caught_max check (common + uncommon + rare <= 10),
-  constraint games_score_sum check (score = common * 1 + uncommon * 3 + rare * 5)
+  constraint games_caught_max check (passed_common + passed_uncommon + passed_rare + rejected <= 10),
+  constraint games_score_sum check (score = passed_common * 1 + passed_uncommon * 3 + passed_rare * 5)
 );
 
 create index if not exists games_user_created on public.games (user_id, created_at desc);

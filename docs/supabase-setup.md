@@ -1,6 +1,6 @@
 # Supabase 준비 안내 (직접 하실 부분)
 
-인형뽑기 기록을 **서버에 저장하고 랭킹을 보여 주려면** Supabase(무료 데이터베이스 서비스)가 필요해요.
+전체 라인(`/line`) 기록을 **서버에 저장하고 랭킹을 보여 주려면** Supabase(무료 데이터베이스 서비스)가 필요해요.
 계정·키는 원근님만 다루고, Claude 는 키 값을 보지 않아요. 아래 순서대로 하시면 돼요 (약 15분).
 
 > 메뉴 이름은 Supabase 화면이 바뀌면서 조금 다를 수 있어요. 비슷한 이름을 찾으시면 돼요.
@@ -38,8 +38,8 @@
 select tablename, rowsecurity from pg_tables where schemaname = 'public';
 
 -- ② 점수 규칙 위반은 거절돼야 해요 → 오류 "games_score_range" 가 나오면 정상
-insert into public.games (user_id, attempts, score, common, uncommon, rare)
-values (gen_random_uuid(), 10, 99, 0, 0, 0);
+insert into public.games (user_id, attempts, score, passed_common, passed_uncommon, passed_rare, rejected)
+values (gen_random_uuid(), 10, 99, 0, 0, 0, 0);
 
 -- ③ 랭킹 함수: 아직 기록이 없으니 빈 결과가 나오면 정상
 select * from public.top_scores();
@@ -85,8 +85,8 @@ Claude 에게 **"Supabase 설정 다 했어"** 라고 말해 주세요. 6단계(
 | 이름 | 내용 | 누가 볼 수 있나 |
 |---|---|---|
 | `profiles` | 게스트 1명 = 닉네임 1개 (2~12자) | 본인만 |
-| `games` | 한 판 = 점수·인형 개수 1줄 | 본인만 (저장 후 수정·삭제 불가) |
+| `games` | 한 판 = 출하 점수·통과 인형 수(종류별)·불량함 수 1줄 | 본인만 (저장 후 수정·삭제 불가) |
 | `top_scores()` | 상위 10명의 닉네임·최고 점수·판 수 | 누구나 (다른 정보는 안 나옴) |
 
-서버가 거절하는 것: 시도 10번이 아님 / 점수 0~50 밖 / 뽑은 수 10개 초과 /
-점수 ≠ 일반×1 + 보통×3 + 희귀×5 / 30초 안에 또 저장(도배 방지)
+서버가 거절하는 것: 시도 10번이 아님 / 점수 0~50 밖 / 통과 + 불량함 합계 10개 초과 /
+점수 ≠ 통과한 일반×1 + 보통×3 + 희귀×5 (불량함은 0점) / 30초 안에 또 저장(도배 방지)
