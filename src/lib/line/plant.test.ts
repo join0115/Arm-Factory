@@ -1,49 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CRANE as C } from "../crane/crane";
 import { ATTEMPTS } from "../crane/game";
 import { PRIZES } from "../crane/prizes";
 import { boxCount } from "./boxes";
 import { summarizeLine } from "./stats";
-import { DEFECT_RATE, type PlantState, createPlant, runPlant, shippedScore, stepPlant } from "./plant";
-
-const DT = 1 / 60;
-const IDLE = { dir: 0 as const, drop: false };
-
-const placed = (p: PlantState) => Object.values(p.inspector.bins).reduce((n, b) => n + b.length, 0);
-const inLine = (p: PlantState) =>
-  boxCount(p.boxes) + (p.inspector.held ? 1 : 0) + placed(p);
-
-/** 가장 가까운 인형을 정조준해 집기, 시도가 끝날 때까지 (watch: 매 걸음) */
-function attempt(p: PlantState, watch?: (p: PlantState) => void): PlantState {
-  const step = (q: PlantState, input: typeof IDLE | { dir: -1 | 0 | 1; drop: boolean }) => {
-    const n = stepPlant(q, DT, input);
-    watch?.(n);
-    return n;
-  };
-  const t = [...p.game.crane.pit].sort((a, b) => Math.abs(a.x - p.game.crane.x) - Math.abs(b.x - p.game.crane.x))[0];
-  for (let i = 0; i < 6000 && Math.abs(p.game.crane.x - t.x) > 0.002; i++) {
-    const sd = (p.game.crane.v * p.game.crane.v) / (2 * C.aMax);
-    const d = t.x - p.game.crane.x;
-    const dir = (Math.abs(d) > sd ? Math.sign(d) : 0) as -1 | 0 | 1;
-    p = step(p, { dir, drop: false });
-    if (dir === 0 && p.game.crane.v === 0) break;
-  }
-  for (let i = 0; i < 120; i++) p = step(p, IDLE);
-  p = step(p, { dir: 0, drop: true });
-  for (let i = 0; i < 3600 && p.game.crane.phase !== "ready"; i++) p = step(p, IDLE);
-  return p;
-}
-
-/** 10번 시도 후 끝날 때까지 기다림 */
-function playAll(seed: number, watch?: (p: PlantState) => void) {
-  let p = createPlant(seed);
-  for (let i = 0; i < ATTEMPTS; i++) p = attempt(p, watch);
-  for (let i = 0; i < 60 * 300 && !p.finished; i++) {
-    p = stepPlant(p, DT, IDLE);
-    watch?.(p);
-  }
-  return p;
-}
+import { DEFECT_RATE, createPlant, runPlant, shippedScore, stepPlant } from "./plant";
+import { DT, IDLE, inLine, playAll } from "./testPlayer";
 
 describe("새 판", () => {
   it(`라인 전체가 비어 있음: 빈 상자 1개, 기록 0, 점수 0, 더미 불량 비율 ${DEFECT_RATE}`, () => {
