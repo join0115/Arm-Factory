@@ -8,7 +8,7 @@
 [![CI](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml/badge.svg)](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Vitest](https://img.shields.io/badge/tests-475%20passed-brightgreen?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/tests-480%20passed-brightgreen?logo=vitest&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
 ### 👉 [🔗 전체 라인](https://arm-factory.vercel.app/line) · [로봇팔 랩](https://arm-factory.vercel.app) · [🏭 공장 라인](https://arm-factory.vercel.app/factory) · [🧸 인형뽑기](https://arm-factory.vercel.app/crane)
@@ -48,7 +48,7 @@
 | 🔗 통합 라인 | 한 판 10번 시도, 인형 9개(앞뒤로 흩어짐), 불량률 20%(눈 빠짐·찢김 반반), 인형 1개 = 상자 1개 = 로트, 검사 카메라 48×48·잡음 32 |
 | 🎮 3D | Three.js — 상태 칩 · 3D/2D 전환(선택 기억) · 마우스 회전·이동·확대 · 3D가 안 되면 자동으로 2D, 첫 화면에는 3D 코드를 싣지 않음 |
 | ☁ 서버 | Supabase — 게스트 로그인, 행 단위 보안(RLS), 점수 규칙을 서버에서 다시 검사, 상위 10명 랭킹 |
-| ✅ 테스트 | Vitest **475개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
+| ✅ 테스트 | Vitest **480개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
 
 <br>
 
@@ -389,7 +389,7 @@ src/lib/factory/
 src/lib/crane/
 ├── crane.test.ts       # 30개 — 두 축 가속 한계·모서리, 두 방향 진자, 어긋남별 성공률, 미끄러짐, 출구 운반, 빈자리 찾기
 ├── prizes.test.ts      # 12개 — 바닥 면 배치·앞뒤로 퍼짐, 빈틈(시드 200×20), 불량률 20%·반반, 불량 0이면 예전 결과 그대로
-├── input.test.ts       #  6개 — 키보드·버튼 → 두 축 입력, 위에서 본 지도 좌표
+├── input.test.ts       #  9개 — 키보드·버튼 → 두 축 입력, 입력 칸·탭에서는 무시, 위에서 본 지도 좌표
 ├── game.test.ts        # 14개 — 10번 시도, 점수, 다시 채우기, 불량 정보 전달
 ├── sorter.test.ts      # 10개 — 희귀도별 칸, 도착 순서, 모든 경로 팔꿈치 15cm 이상·손목 꺾임 150° 이하
 ├── arcade.test.ts      #  9개 — 크레인 → 미끄럼틀 → 정리 로봇, 프레임 상한
@@ -415,6 +415,7 @@ src/components/three/   (WebGL 없이 장면 구조만 검사)
 ├── parts.test.ts       # 10개 — 팔 끝 = 순기구학, 허리 0°, 그리퍼 벌림, 크레인 x·z, 인형 눈·찢김, 신호등
 ├── labels.test.ts      #  8개 — 3D 위치 → 화면 px, 카메라 뒤 숨김, 끌기 손잡이 24px
 ├── dispose.test.ts     #  2개 — 도형·재질을 한 번씩 정리
+├── buildSafely.test.ts #  2개 — 장면 만들기 실패 시 렌더러 정리 후 2D 로
 └── scenes/             # 28개 — 네 장면 모두 3D 모형 = 계산 상태(팔 끝·대차·부품·상자·칸 수), 모형이 늘지 않음
 ```
 
