@@ -102,12 +102,26 @@ describe("알림", () => {
 });
 
 describe("runPlant — 화면 한 프레임", () => {
-  it("프레임 상한: 5초가 와도 0.1초만, 게임 중 배속은 무시, 0 이하는 그대로", () => {
+  it("프레임 상한: 5초가 와도 0.1초 × 배속만, 0 이하는 그대로", () => {
     const p = createPlant(4);
     expect(runPlant(p, 5, IDLE, 1).time).toBeCloseTo(0.1, 9);
-    expect(runPlant(p, 5, IDLE, 4).time).toBeCloseTo(0.1, 9);
     expect(runPlant(p, 0, IDLE, 1)).toBe(p);
     expect(runPlant(p, -1, IDLE, 1)).toBe(p);
+  });
+
+  it("게임 중에도 배속 적용 (처음부터): 4× → 0.4초, 2× → 2프레임", () => {
+    const p = createPlant(4);
+    expect(p.game.over).toBe(false);
+    expect(runPlant(p, 5, IDLE, 4).time).toBeCloseTo(0.4, 9);
+    expect(runPlant(p, 1 / 60, IDLE, 2).time).toBeCloseTo(2 / 60, 9);
+  });
+
+  it("4× 에서도 집기 버튼 한 번 = 시도 한 번 (빨라져도 두 번 집지 않음)", () => {
+    let p = createPlant(4);
+    const before = p.game.attemptsLeft;
+    p = runPlant(p, 1 / 60, { dir: 0, drop: true }, 4);
+    for (let i = 0; i < 60 * 20; i++) p = runPlant(p, 1 / 60, IDLE, 4);
+    expect(p.game.attemptsLeft).toBe(before - 1);
   });
 
   it("게임이 끝난 뒤(정산 대기)에는 배속 적용: 4× → 0.4초", () => {

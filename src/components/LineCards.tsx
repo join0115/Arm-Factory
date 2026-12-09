@@ -232,7 +232,7 @@ export function ResultCard({
         </div>
       ) : game.over ? (
         <p className={styles.tileNote}>
-          시도를 다 썼어요. 라인에 남은 인형 {left}개를 검사하는 중이에요. 위의 2×·4× 버튼으로 빨리 감을 수 있어요.
+          시도를 다 썼어요. 라인에 남은 인형 {left}개를 검사하는 중이에요.
         </p>
       ) : (
         <p className={styles.tileNote}>

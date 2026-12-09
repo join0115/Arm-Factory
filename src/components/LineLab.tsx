@@ -12,6 +12,7 @@ import { NoticeBar } from "./CraneCards";
 import styles from "./CraneLab.module.css";
 import lineStyles from "./LineCards.module.css";
 import { LineCameraCard, LineStatsCard, LotCard, ResultCard } from "./LineCards";
+import { RankingCard } from "./LineRanking";
 import { drawArm, drawCabinet, drawClaw, drawDoll } from "./draw/scene";
 
 const WORLD = { minX: -0.56, maxX: 1.44, minY: -0.05, maxY: 0.62 };
@@ -32,6 +33,7 @@ export default function LineLab() {
   const [size, setSize] = useState({ w: 1000, h: 340 });
   const [held, setHeld] = useState<Dir>(0);
   const [speed, setSpeed] = useState<Speed>(1);
+  const [gameKey, setGameKey] = useState(0); // 판 번호 (기록·랭킹 저장을 판마다 한 번만)
   const summary = useMemo(() => summarizeLine(plant), [plant]);
 
   const keysRef = useRef({ left: false, right: false, button: 0 as Dir });
@@ -43,7 +45,7 @@ export default function LineLab() {
 
   const restart = () => {
     setPlant(createPlant(Date.now() >>> 0));
-    setSpeed(1);
+    setGameKey((k) => k + 1);
   };
 
   // ── 캔버스 크기: 라인이 가로로 길어서 높이는 폭의 약 1/3 ──
@@ -258,7 +260,7 @@ export default function LineLab() {
 
   const { game } = plant;
   const canMove = !game.over && game.crane.phase === "ready";
-  const settling = game.over && !plant.finished;
+  const running = !plant.finished;
 
   const hold = (d: Dir) => {
     keysRef.current.button = d;
@@ -304,12 +306,12 @@ export default function LineLab() {
         <button className={styles.primary} disabled={!canMove || game.attemptsLeft === 0} onClick={() => (dropRef.current = true)}>
           ⬇ 집기
         </button>
-        <span role="group" aria-label="정산 빨리 감기 (시도를 다 쓴 뒤)">
+        <span role="group" aria-label="배속">
           {([1, 2, 4] as Speed[]).map((v) => (
             <button
               key={v}
-              className={speed === v && settling ? styles.pressed : undefined}
-              disabled={!settling}
+              className={speed === v && running ? styles.pressed : undefined}
+              disabled={!running}
               aria-pressed={speed === v}
               onClick={() => setSpeed(v)}
             >
@@ -343,6 +345,7 @@ export default function LineLab() {
           <LineCameraCard p={plant} />
         </div>
         <ResultCard p={plant} s={summary} onRestart={restart} />
+        <RankingCard p={plant} gameKey={gameKey} />
         <LineStatsCard p={plant} s={summary} />
         <LotCard s={summary} />
       </div>

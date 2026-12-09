@@ -108,9 +108,9 @@ export function stepPlant(p: PlantState, dt: number, input: GameInput): PlantSta
   return p;
 }
 
-/** 화면에서 realDt 초가 흘렀을 때: 최대 0.1초, 게임이 끝난 뒤(정산 대기)에만 배속 */
+/** 화면에서 realDt 초가 흘렀을 때: 최대 0.1초 × 배속 (처음부터 배속 가능) */
 export function runPlant(p: PlantState, realDt: number, input: GameInput, speed: 1 | 2 | 4): PlantState {
-  const dt = Math.min(realDt, MAX_FRAME_DT) * (p.game.over ? speed : 1);
+  const dt = Math.min(realDt, MAX_FRAME_DT) * speed;
   if (!(dt > 0)) return p;
   return stepPlant(p, dt, input);
 }
