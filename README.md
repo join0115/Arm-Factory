@@ -13,6 +13,12 @@
 
 ### 👉 [🔗 전체 라인](https://arm-factory.vercel.app/line) · [로봇팔 랩](https://arm-factory.vercel.app) · [🏭 공장 라인](https://arm-factory.vercel.app/factory) · [🧸 인형뽑기](https://arm-factory.vercel.app/crane)
 
+| 🔗 전체 라인 — 뽑은 인형이 상자에 담겨 검사대로 | 🧸 인형뽑기 — 뽑은 인형을 로봇이 진열대로 |
+|:---:|:---:|
+| ![전체 라인](docs/screenshots/line.png) | ![인형뽑기](docs/screenshots/crane.png) |
+| **🏭 공장 라인 — 카메라 판정대로 부품 분류** | **🦾 로봇팔 랩 — 저장한 위치를 순서대로 재생** |
+| ![공장 라인](docs/screenshots/factory.png) | ![로봇팔 랩](docs/screenshots/arm.png) |
+
 <br>
 
 ## 📌 프로젝트 개요
