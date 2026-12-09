@@ -1,8 +1,9 @@
 /**
- * 인형뽑기 크레인 물리 (화면과 무관한 순수 로직, 옆에서 본 2D)
+ * 인형뽑기 크레인 물리 (화면과 무관한 순수 로직)
  *
- * 대차(trolley)가 천장 레일을 따라 좌우로 움직이고, 줄 끝의 집게가 진자처럼 매달려 있다.
- *   대기(사람이 ← → 로 이동) → 하강(인형 윗면 근처·바닥에서 멈춤) → 닫기(성공 확률로 판정)
+ * 대차(trolley)가 천장 레일을 따라 좌우(x)·앞뒤(z)로 움직이고, 줄 끝의 집게가 진자처럼 매달려 있다
+ * (5주차 3D: 앞뒤 추가 — 흔들림은 두 방향 독립 진자, 잡기는 평면 거리, 운반은 출구까지 직선).
+ *   대기(사람이 ← → ↑ ↓ 로 이동) → 하강(인형 윗면 근처·바닥에서 멈춤) → 닫기(성공 확률로 판정)
  *   → 상승 → 출구로 자동 운반(2주차 사다리꼴 속도) → 놓기 → 대기
  * 집기 성공 확률은 인형 중심에서 어긋난 정도와 인형의 잡히기 쉬움(grip)으로 정하고,
  * 들고 있는 동안 집게가 많이 흔들리면 미끄러져 떨어질 수 있다.
@@ -14,6 +15,7 @@ import { rand } from "../factory/line";
 export interface PitItem {
   id: number;
   x: number; // 중심 x (m), 더미 바닥(y=0)에 놓여 있음
+  z: number; // 중심 z (m, + 가 앞쪽)
   w: number; // 폭 (m)
   h: number; // 높이 (m)
   grip: number; // 잡히기 쉬움 0~1 (희귀한 인형일수록 낮음)
@@ -25,7 +27,11 @@ export interface CraneConfig {
   railMin: number; // 대차 이동 범위 (왼쪽 끝 = 출구 위)
   railMax: number;
   exitX: number; // 출구 중심
-  exitW: number; // 출구 폭
+  exitW: number; // 출구 폭 (출구 구멍은 exitW × exitW 정사각형)
+  exitZ: number; // 출구 중심 z
+  railZMin: number; // 대차 앞뒤 이동 범위
+  railZMax: number;
+  pitHalfDepth: number; // 인형 더미 앞뒤 반폭 (|z| ≤ 이 값)
   pitMin: number; // 인형 더미 범위
   pitMax: number;
   vMax: number; // 대차 최고 속도 (m/s)
@@ -49,6 +55,10 @@ export const DEFAULT_CRANE: CraneConfig = {
   railMax: 1.07,
   exitX: 0.42,
   exitW: 0.1,
+  exitZ: 0,
+  railZMin: -0.12,
+  railZMax: 0.12,
+  pitHalfDepth: 0.12,
   pitMin: 0.5,
   pitMax: 1.1,
   vMax: 0.2,
@@ -75,6 +85,7 @@ export type CraneEvent =
 
 export interface CraneInput {
   dir: -1 | 0 | 1; // 대기 중 좌우 버튼
+  depth?: -1 | 0 | 1; // 대기 중 앞뒤 버튼 (-1 = 안쪽 ↑, +1 = 앞쪽 ↓, 없으면 0)
   drop: boolean; // 집기 버튼 (대기 중에만)
 }
 
@@ -85,11 +96,16 @@ export interface CraneState {
   clawY: number; // 집게 끝 높이
   theta: number; // 줄의 흔들림 각도 (rad, 오른쪽 +)
   omega: number;
+  z: number; // 대차 z
+  vz: number;
+  az: number;
+  thetaZ: number; // 앞뒤 흔들림 각도 (rad, 앞쪽 +)
+  omegaZ: number;
   phase: CranePhase;
   timer: number;
   held: PitItem | null;
   pit: PitItem[];
-  carry: { from: number; t: number; profile: Profile1D } | null;
+  carry: { fromX: number; fromZ: number; ux: number; uz: number; t: number; profile: Profile1D } | null; // 출구까지 직선
   rng: number;
   events: CraneEvent[]; // 이번 걸음에 일어난 일
 }
@@ -104,6 +120,11 @@ export function createCrane(pit: PitItem[], seed: number, cfg: CraneConfig = DEF
     clawY: cfg.topY,
     theta: 0,
     omega: 0,
+    z: cfg.exitZ,
+    vz: 0,
+    az: 0,
+    thetaZ: 0,
+    omegaZ: 0,
     phase: "ready",
     timer: 0,
     held: null,
@@ -114,14 +135,14 @@ export function createCrane(pit: PitItem[], seed: number, cfg: CraneConfig = DEF
   };
 }
 
-/** 집게 바로 아래에 있는 인형 (집게 중심이 인형 폭 안) */
-function itemUnder(pit: PitItem[], x: number): PitItem | undefined {
-  return pit.find((p) => Math.abs(p.x - x) < p.w / 2);
+/** 집게 바로 아래에 있는 인형 (집게 중심이 인형 반폭 원 안) */
+function itemUnder(pit: PitItem[], x: number, z: number): PitItem | undefined {
+  return pit.find((p) => Math.hypot(p.x - x, p.z - z) < p.w / 2);
 }
 
-/** 집기 성공 확률: 중심에서 어긋날수록 (1 - (어긋남/반폭)²) 배로 줄어듦 */
-export function gripChance(item: PitItem, x: number, cfg: CraneConfig = DEFAULT_CRANE): number {
-  const r = Math.abs(x - item.x) / (item.w / 2);
+/** 집기 성공 확률: 중심에서 (평면 거리로) 어긋날수록 (1 - (어긋남/반폭)²) 배로 줄어듦 */
+export function gripChance(item: PitItem, x: number, z: number, cfg: CraneConfig = DEFAULT_CRANE): number {
+  const r = Math.hypot(x - item.x, z - item.z) / (item.w / 2);
   return Math.max(0, 1 - r * r) * item.grip * cfg.gripStrength;
 }
 
@@ -146,13 +167,15 @@ export function placeItem(pit: PitItem[], item: PitItem, cfg: CraneConfig = DEFA
       break;
     }
   }
-  return [...pit, { ...item, x }].sort((a, b) => a.x - b.x);
+  const zr = Math.max(0, cfg.pitHalfDepth - half);
+  return [...pit, { ...item, x, z: Math.min(zr, Math.max(-zr, item.z)) }].sort((a, b) => a.x - b.x);
 }
 
 /** 내부 한 걸음 (h ≤ SUB) */
 function substep(s: CraneState, h: number, input: CraneInput, cfg: CraneConfig, events: CraneEvent[]): CraneState {
-  let { x, v, clawY, phase, timer, held, pit, carry, rng } = s;
+  let { x, v, z, vz, clawY, phase, timer, held, pit, carry, rng } = s;
   let a = 0;
+  let az = 0;
   const random = () => {
     const [u, next] = rand(rng);
     rng = next;
@@ -164,19 +187,26 @@ function substep(s: CraneState, h: number, input: CraneInput, cfg: CraneConfig, 
       if (input.drop) {
         phase = "drop";
         v = 0; // 집기 버튼을 누르면 대차는 그 자리에 멈춤
+        vz = 0;
         break;
       }
-      const target = input.dir * cfg.vMax;
-      const dv = Math.max(-cfg.aMax * h, Math.min(cfg.aMax * h, target - v));
+      // 두 축은 각자의 모터로 따로 움직임 (같은 최고 속도·가속도)
+      const dv = Math.max(-cfg.aMax * h, Math.min(cfg.aMax * h, input.dir * cfg.vMax - v));
       a = dv / h;
       v += dv;
       x += v * h;
       if (x >= cfg.railMax) [x, v, a] = [cfg.railMax, 0, 0];
       if (x <= cfg.railMin) [x, v, a] = [cfg.railMin, 0, 0];
+      const dvz = Math.max(-cfg.aMax * h, Math.min(cfg.aMax * h, (input.depth ?? 0) * cfg.vMax - vz));
+      az = dvz / h;
+      vz += dvz;
+      z += vz * h;
+      if (z >= cfg.railZMax) [z, vz, az] = [cfg.railZMax, 0, 0];
+      if (z <= cfg.railZMin) [z, vz, az] = [cfg.railZMin, 0, 0];
       break;
     }
     case "drop": {
-      const under = itemUnder(pit, x);
+      const under = itemUnder(pit, x, z);
       const stopY = under ? under.h / 2 : 0; // 인형이면 집게 끝이 인형 중간 높이까지
       clawY -= cfg.dropSpeed * h;
       if (clawY <= stopY) [clawY, phase, timer] = [stopY, "close", 0];
@@ -185,9 +215,9 @@ function substep(s: CraneState, h: number, input: CraneInput, cfg: CraneConfig, 
     case "close": {
       timer += h;
       if (timer < cfg.closeTime) break;
-      const under = itemUnder(pit, x);
+      const under = itemUnder(pit, x, z);
       const u = random();
-      if (under && u < gripChance(under, x, cfg)) {
+      if (under && u < gripChance(under, x, z, cfg)) {
         held = under;
         pit = pit.filter((p) => p !== under);
         events.push({ type: "grabbed", id: under.id });
@@ -201,14 +231,16 @@ function substep(s: CraneState, h: number, input: CraneInput, cfg: CraneConfig, 
       clawY += cfg.liftSpeed * h;
       if (clawY < cfg.topY) break;
       clawY = cfg.topY;
-      const dist = cfg.exitX - x;
-      if (Math.abs(dist) < 1e-12) {
+      const dx = cfg.exitX - x;
+      const dz = cfg.exitZ - z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1e-12) {
         [phase, timer] = ["release", 0];
         if (held) events.push({ type: "delivered", id: held.id });
         held = null;
       } else {
         phase = "carry";
-        carry = { from: x, t: 0, profile: trapezoidProfile(dist, cfg.vMax, cfg.aMax) };
+        carry = { fromX: x, fromZ: z, ux: dx / dist, uz: dz / dist, t: 0, profile: trapezoidProfile(dist, cfg.vMax, cfg.aMax) };
       }
       break;
     }
@@ -216,12 +248,14 @@ function substep(s: CraneState, h: number, input: CraneInput, cfg: CraneConfig, 
       const c = carry!;
       const t = Math.min(c.t + h, c.profile.duration);
       const smp = sampleProfile(c.profile, t);
-      x = c.from + smp.pos;
-      v = smp.vel;
-      a = smp.acc;
+      x = c.fromX + c.ux * smp.pos;
+      z = c.fromZ + c.uz * smp.pos;
+      [v, vz] = [c.ux * smp.vel, c.uz * smp.vel];
+      [a, az] = [c.ux * smp.acc, c.uz * smp.acc];
       carry = { ...c, t };
       if (t >= c.profile.duration) {
         [x, v, a, carry, phase, timer] = [cfg.exitX, 0, 0, null, "release", 0];
+        [z, vz, az] = [cfg.exitZ, 0, 0];
         if (held) events.push({ type: "delivered", id: held.id }); // 집게가 열리며 출구로
         held = null;
       }
@@ -234,29 +268,34 @@ function substep(s: CraneState, h: number, input: CraneInput, cfg: CraneConfig, 
     }
   }
 
-  // 흔들림: 대차 가속도가 매달린 집게를 반대로 밀어 진자 운동 (감쇠 포함)
+  // 흔들림: 대차 가속도가 매달린 집게를 반대로 밀어 진자 운동 (감쇠 포함), 좌우·앞뒤 따로
   const L = Math.max(0.05, cfg.railY - clawY);
-  const alpha = -(cfg.g / L) * Math.sin(s.theta) - (a / L) * Math.cos(s.theta) - cfg.damping * s.omega;
-  const omega = s.omega + alpha * h;
-  const theta = s.theta + omega * h;
+  const swing = (th: number, om: number, acc: number) => {
+    const al = -(cfg.g / L) * Math.sin(th) - (acc / L) * Math.cos(th) - cfg.damping * om;
+    const o = om + al * h;
+    return [th + o * h, o];
+  };
+  const [theta, omega] = swing(s.theta, s.omega, a);
+  const [thetaZ, omegaZ] = swing(s.thetaZ, s.omegaZ, az);
 
   // 들고 있는 동안 크게 흔들리면 미끄러짐
   if (held && (phase === "lift" || phase === "carry")) {
-    const over = Math.max(0, Math.abs(theta) - cfg.slipAngle * held.grip ** cfg.slipGripPower);
+    const over = Math.max(0, Math.hypot(theta, thetaZ) - cfg.slipAngle * held.grip ** cfg.slipGripPower);
     const u = random();
     if (u < 1 - Math.exp(-cfg.slipRate * over * h)) {
       const clawX = x + L * Math.sin(theta);
-      if (Math.abs(clawX - cfg.exitX) < cfg.exitW / 2) {
+      const clawZ = z + L * Math.sin(thetaZ);
+      if (Math.abs(clawX - cfg.exitX) < cfg.exitW / 2 && Math.abs(clawZ - cfg.exitZ) < cfg.exitW / 2) {
         events.push({ type: "dropped", id: held.id, into: "exit" }, { type: "delivered", id: held.id });
       } else {
         events.push({ type: "dropped", id: held.id, into: "pit" });
-        pit = placeItem(pit, { ...held, x: clawX }, cfg);
+        pit = placeItem(pit, { ...held, x: clawX, z: clawZ }, cfg);
       }
       held = null;
     }
   }
 
-  return { x, v, a, clawY, theta, omega, phase, timer, held, pit, carry, rng, events: s.events };
+  return { x, v, a, clawY, theta, omega, z, vz, az, thetaZ, omegaZ, phase, timer, held, pit, carry, rng, events: s.events };
 }
 
 /** dt 초 진행 (내부는 1/240초 이하로 나눠 계산). events 에는 이번 호출 동안 일어난 일만 */

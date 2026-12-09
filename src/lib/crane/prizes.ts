@@ -48,7 +48,7 @@ export function generateDoll(rng: number, id: number, x: number, defectRate = 0)
   }
   const kind: DollKind = u < PRIZES.common.chance ? "common" : u < PRIZES.common.chance + PRIZES.uncommon.chance ? "uncommon" : "rare";
   const p = PRIZES[kind];
-  return { doll: { id, kind, defect, x, w: p.w, h: p.h, grip: p.grip }, rng: next };
+  return { doll: { id, kind, defect, x, z: 0, w: p.w, h: p.h, grip: p.grip }, rng: next };
 }
 
 /** 더미의 빈 구간들 [왼쪽, 오른쪽] */

@@ -54,7 +54,16 @@ describe("인형뽑기 3D 모형 = 계산", () => {
     expect(tip.x).toBeCloseTo(0.8 + 0.3 + L * Math.sin(0.1), 9);
     expect(tip.y).toBeCloseTo(C.railY - L * Math.cos(0.1), 9);
   });
-  it.todo("대차·집게 z = 계산 z (4단계: 크레인 앞뒤)");
+  it("대차·집게 z = 계산 z, 집게 끝 높이는 두 방향 흔들림을 모두 반영", () => {
+    const c = makeCabinet(C, 0);
+    const s = { ...createCrane([], 1), x: 0.8, z: -0.07, clawY: 0.3, theta: 0, thetaZ: 0.1 };
+    setCrane(c, s, C, 0);
+    const L = C.railY - s.clawY;
+    expect(world(c.trolley).z).toBeCloseTo(-0.07, 9);
+    const tip = world(c.claw);
+    expect(tip.z).toBeCloseTo(-0.07 + L * Math.sin(0.1), 9);
+    expect(tip.y).toBeCloseTo(C.railY - L * Math.cos(0.1), 9);
+  });
 });
 
 describe("인형 · 신호등", () => {

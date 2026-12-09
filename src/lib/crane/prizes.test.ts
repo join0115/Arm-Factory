@@ -57,7 +57,7 @@ describe("fillPit — 인형 더미 채우기", () => {
   });
 
   it("한 개만 비었고 그 자리가 넉넉하면 남은 6개 위치는 그대로 (한 번 시도에 최대 1개가 빠짐)", () => {
-    const kept = [0.55, 0.63, 0.71, 0.79, 0.87, 1.05].map((x, i) => ({ id: 101 + i, x, w: 0.07, h: 0.07, grip: 1 }));
+    const kept = [0.55, 0.63, 0.71, 0.79, 0.87, 1.05].map((x, i) => ({ id: 101 + i, x, z: 0, w: 0.07, h: 0.07, grip: 1 }));
     const r = fillPit(kept, 3, 1);
     for (const k of kept) expect(r.pit).toContainEqual(k);
   });
