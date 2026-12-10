@@ -2,6 +2,7 @@
 
 import { type FocusEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { defectMix, hourlyBars, niceTicks, timelineSegments, waterfall } from "@/lib/dashboard/chartData";
+import { capLabel } from "@/lib/dashboard/labels";
 import { type LossKind, type Oee } from "@/lib/dashboard/oee";
 import { type ShiftSummary } from "@/lib/dashboard/runner";
 import { type MinuteState } from "@/lib/dashboard/shift";
@@ -249,10 +250,7 @@ function Waterfall({ o }: { o: Oee }) {
                   style={{ bottom: `${(b.from / top) * 100}%`, height: `max(2px, ${((b.to - b.from) / top) * 100}%)` }}
                   {...bind(`${b.kind === "loss" ? "−" : ""}${mins(b.seconds)}`, b.kind === "loss" ? b.label : b.label === "근무" ? "근무 시간" : "가치 있는 시간 (이상 사이클 × 바른 분류 수)")}
                 >
-                  <span className={styles.cap}>
-                    {b.kind === "loss" ? "−" : ""}
-                    {Math.round(b.seconds / 60)}
-                  </span>
+                  {capLabel(b.seconds, b.kind) && <span className={styles.cap}>{capLabel(b.seconds, b.kind)}</span>}
                 </div>
               </div>
               <div className={styles.colLabel}>{b.label.replace(" (계획 정지)", "")}</div>

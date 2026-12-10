@@ -249,3 +249,21 @@
   opacity: 0.35;
   pointer-events: none;
 }
+
+/* 보이는 결과의 조건 */
+.shown {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--d-text);
+}
+.shownTag {
+  color: var(--d-muted);
+  margin-right: 4px;
+}
+.shownPrev {
+  color: var(--d-muted);
+}
+.shownWarn {
+  color: var(--d-text);
+  font-weight: 600;
+}

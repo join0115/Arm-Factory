@@ -72,11 +72,16 @@ describe("실제 근무 (짧게)", () => {
     expect(idealCycle(2026)).toBe(c);
   });
 
-  it("재보정 안 함은 품질이 더 낮음, 직선 100% 근무도 성능 ≤ 1 이고 그때는 부품 대기가 속도 손실보다 큼", () => {
-    const run = (recalEvery: number | null, linSpeed: 50 | 100) =>
-      computeOee(advanceShift(createShift({ seed: 2026, recalEvery, linSpeed }, 2 * 3600), 1e9), idealCycle(2026));
-    expect(run(null, 50).quality).toBeLessThan(run(1800, 50).quality);
-    const fast = run(1800, 100);
+  // 테스트 하나 1초 미만 (CI 5초 제한 여유): 짧은 근무, 테스트마다 근무 두 번까지
+  const run = (recalEvery: number | null, linSpeed: 50 | 100, hours: number) =>
+    computeOee(advanceShift(createShift({ seed: 2026, recalEvery, linSpeed }, hours * 3600), 1e9), idealCycle(2026));
+
+  it("재보정 안 함은 품질이 더 낮음 (2시간: 잡음이 오분류가 날 만큼 커지려면 1시간으론 부족)", () => {
+    expect(run(null, 50, 2).quality).toBeLessThan(run(1800, 50, 2).quality);
+  });
+
+  it("직선 100% 근무도 성능 ≤ 1 이고 그때는 부품 대기가 속도 손실보다 큼", () => {
+    const fast = run(1800, 100, 1);
     expect(fast.performance).toBeLessThanOrEqual(1);
     const loss = (k: string) => fast.losses.find((l) => l.kind === k)!.seconds;
     expect(loss("wait")).toBeGreaterThan(loss("speed"));

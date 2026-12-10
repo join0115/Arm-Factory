@@ -9,7 +9,7 @@
 [![CI](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml/badge.svg)](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Vitest](https://img.shields.io/badge/tests-518%20passed-brightgreen?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/tests-523%20passed-brightgreen?logo=vitest&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
 ### 👉 [🔗 전체 라인](https://arm-factory.vercel.app/line) · [로봇팔 랩](https://arm-factory.vercel.app) · [🏭 공장 라인](https://arm-factory.vercel.app/factory) · [🧸 인형뽑기](https://arm-factory.vercel.app/crane) · [📊 대시보드](https://arm-factory.vercel.app/dashboard)
@@ -65,7 +65,7 @@
 | 🎮 3D | Three.js — 상태 칩 · 3D/2D 전환(선택 기억) · 마우스 회전·이동·확대 · 3D가 안 되면 자동으로 2D, 첫 화면에는 3D 코드를 싣지 않음 |
 | 📊 대시보드 | 8시간 근무(점심 60분, 걸림 평균 45분 간격·1~3분, 재보정 5분), 카메라 잡음 10 + 시간당 10(최대 60), 같은 시드 = 같은 결과 |
 | ☁ 서버 | Supabase — 게스트 로그인, 행 단위 보안(RLS), 점수 규칙을 서버에서 다시 검사, 상위 10명 랭킹 |
-| ✅ 테스트 | Vitest **518개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
+| ✅ 테스트 | Vitest **523개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
 
 <br>
 
@@ -295,7 +295,7 @@ graph LR
 | 안 함 · 50% | **25.4%** | 93.4% | 56.7% | 47.9% | 품질 손실 116분 (오분류 1259개) |
 
   재보정을 줄이면 가동률은 오르지만 잡음이 커져 품질이 무너짐 → **재보정 5분은 손해가 아니라 투자**라는 걸 숫자로 확인
-- 화면: 조건 선택 → 진행 막대 → 큰 OEE 숫자 = 세 지표(이전 결과 대비 ▲/▼ %p) → 진단 한 줄 → 그래프 5개
+- 화면: 조건 선택 → 진행 막대 → **보이는 결과의 조건**(바꾸고 안 돌렸으면 알려 줌) → 큰 OEE 숫자 = 세 지표(이전 결과 대비 ▲/▼ %p) → 진단 한 줄 → 그래프 5개
   (시간 흐름 · 손실 폭포 · 원인 순위 · 시간대별 생산량 · 입고 불량 종류), 모든 그래프에 마우스 값 표시 · 표로 보기
 - 그래프 색은 색각 이상 검사 스크립트로 확인(어두운 배경, 모든 쌍), 파랑 = 가치 · 주황 = 손실로 한 가지 뜻만
 
@@ -470,9 +470,10 @@ src/lib/line/
 src/lib/dashboard/
 ├── stops.test.ts       #  7개 — 같은 시드 = 같은 일정, 점심 4시간째 60분, 겹침 없음(시드 300), 걸림 간격·길이, 재보정(점심과 겹치면 밀림), 짧은 근무
 ├── shift.test.ts       #  7개 — 정지 중 공장 멈춤, 나눠 진행 = 한 번에, 분·시간 집계, 카메라 잡음, 오분류 기준, 불량 종류
-├── oee.test.ts         #  6개 — 손계산 가짜 근무로 정의 확인, 손실 합 = 계획 시간, 처리 0개, 이상 사이클, 재보정 안 함은 품질↓, 100%면 부품 대기 > 속도
+├── oee.test.ts         #  7개 — 손계산 가짜 근무로 정의 확인, 손실 합 = 계획 시간, 처리 0개, 이상 사이클, 재보정 안 함은 품질↓, 100%면 부품 대기 > 속도
 ├── runner.test.ts      #  9개 — 조각 계산(예산), 다시 돌리면 옛 계산 버림, 이전 결과 비교, 이상 사이클도 조각으로, 요약 메시지
-└── chartData.test.ts   #  6개 — 시간 흐름 이어 붙임, 폭포 합 = 가치 있는 시간, 시간대 합 = 처리 수, 불량 종류, 눈금
+├── chartData.test.ts   #  6개 — 시간 흐름 이어 붙임, 폭포 합 = 가치 있는 시간, 시간대 합 = 처리 수, 불량 종류, 눈금
+└── labels.test.ts      #  4개 — 보이는 결과의 조건 문장·같은 조건 판단, 폭포 숫자(0분 손실은 "−0" 대신 숨김)
 
 src/lib/sim/
 └── viewMode.test.ts    # 10개 — 3D/2D 저장 값 검사(손상 처리), 탭 키보드 이동

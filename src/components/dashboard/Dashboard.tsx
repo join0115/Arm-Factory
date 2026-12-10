@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { type Oee } from "@/lib/dashboard/oee";
+import { cfgText, sameCfg } from "@/lib/dashboard/labels";
 import { SHIFT, type ShiftConfig } from "@/lib/dashboard/stops";
 import Charts from "./charts";
 import { useShiftRun } from "./useShiftRun";
@@ -104,7 +105,8 @@ function Summary({ o, prev }: { o: Oee; prev: Oee | null }) {
 
 export default function Dashboard() {
   const [cfg, setCfg] = useState<ShiftConfig>(DEFAULT);
-  const { computing, measuringIdeal, progress, clock, result, summary, previous, error, rerun } = useShiftRun(DEFAULT);
+  const { computing, measuringIdeal, progress, clock, result, resultCfg, summary, previous, previousCfg, error, rerun } = useShiftRun(DEFAULT);
+  const changed = !computing && result !== null && !sameCfg(cfg, resultCfg);
 
   return (
     <section className={styles.board} aria-label="OEE 대시보드">
@@ -126,7 +128,7 @@ export default function Dashboard() {
             />
           </label>
           <button type="button" className={styles.run} onClick={() => rerun(cfg)}>
-            ▶ 다시 돌리기
+            ▶ 다시 돌리기{changed ? " (조건 바뀜)" : ""}
           </button>
         </div>
       </div>
@@ -138,6 +140,14 @@ export default function Dashboard() {
         {error ?? (measuringIdeal ? "기준(이상) 사이클 재는 중… — 같은 로봇을 직선 100%로 30분 돌려 봐요" : computing ? `근무 ${hm(clock)}째 계산 중…` : result ? "계산 끝 — 조건을 바꿔 다시 돌리면 이전 결과와 비교해요" : "계산 준비 중…")}
       </p>
 
+      {result && resultCfg && (
+        <p className={styles.shown}>
+          <span className={styles.shownTag}>보이는 결과</span> {cfgText(resultCfg)}
+          {previous && previousCfg && <span className={styles.shownPrev}> · ▲▼ 비교 대상: {cfgText(previousCfg)}</span>}
+          {changed && <span className={styles.shownWarn}> — 조건을 바꿨어요. ▶ 다시 돌리기를 눌러야 반영돼요</span>}
+        </p>
+      )}
+
       {result ? (
         <>
           <Summary o={result} prev={previous} />
@@ -145,7 +155,8 @@ export default function Dashboard() {
         </>
       ) : computing && previous ? (
         // 다시 계산하는 동안 이전 결과를 흐리게 (화면이 출렁이지 않게) — summary 는 아직 이전 결과의 것
-        <div className={styles.stale} aria-hidden>
+        // inert: 흐린 옛 결과는 클릭·키보드·화면 낭독기 모두 건너뜀
+        <div className={styles.stale} inert>
           <Summary o={previous} prev={null} />
           {summary && <Charts o={previous} s={summary} />}
         </div>
