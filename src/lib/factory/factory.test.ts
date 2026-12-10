@@ -199,3 +199,26 @@ describe("카메라 설정", () => {
     expect(createFactory(1).camera).not.toBe(DEFAULT_CAMERA);
   });
 });
+
+describe("직선 속도 옵션 (대시보드 이상 사이클용)", () => {
+  const runFor = (f: FactoryState, seconds: number) => {
+    for (let i = 0; i < seconds * 60; i++) f = stepFactory(f, 1 / 60);
+    return f;
+  };
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+  it("옵션을 안 주면 지금과 똑같음", () => {
+    const a = runFor(createFactory(7), 300);
+    const b = runFor(createFactory(7, DEFAULT_CAMERA, {}), 300);
+    expect(b.stats).toEqual(a.stats);
+    expect(b.bins.ok.length).toBe(a.bins.ok.length);
+  });
+
+  it("직선 100% 는 사이클이 더 짧음 (5.0~6.2초)", () => {
+    const slow = avg(runFor(createFactory(7), 300).stats.cycleTimes);
+    const fast = avg(runFor(createFactory(7, DEFAULT_CAMERA, { linSpeed: 100 }), 300).stats.cycleTimes);
+    expect(fast).toBeLessThan(slow);
+    expect(fast).toBeGreaterThan(5.0);
+    expect(fast).toBeLessThan(6.2);
+  });
+});

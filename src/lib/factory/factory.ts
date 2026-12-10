@@ -83,10 +83,10 @@ function solvePoses(): Record<PoseName, Joints> {
 
 const plan = planMove;
 
-function planMotions(P: Record<PoseName, Joints>): Motions {
+function planMotions(P: Record<PoseName, Joints>, linSpeed: number): Motions {
   const approach = plan(P.home, P.abovePick, "PTP");
-  const descend = plan(endOf(approach), P.pick, "LIN", LIN_SPEED);
-  const lift = plan(endOf(descend), P.abovePick, "LIN", LIN_SPEED);
+  const descend = plan(endOf(approach), P.pick, "LIN", linSpeed);
+  const lift = plan(endOf(descend), P.abovePick, "LIN", linSpeed);
   const moveOk = plan(endOf(lift), P.aboveOk, "PTP");
   const moveNg = plan(endOf(lift), P.aboveNg, "PTP");
   return {
@@ -100,7 +100,8 @@ function planMotions(P: Record<PoseName, Joints>): Motions {
   };
 }
 
-export function createFactory(seed: number, camera: CameraConfig = DEFAULT_CAMERA): FactoryState {
+/** opts.linSpeed: 부품 근처 직선 이동 속도 % (기본 50 = 지금 공장). 대시보드가 100% 로 이상 사이클을 잼 */
+export function createFactory(seed: number, camera: CameraConfig = DEFAULT_CAMERA, opts: { linSpeed?: number } = {}): FactoryState {
   const poses = solvePoses();
   return {
     time: 0,
@@ -111,7 +112,7 @@ export function createFactory(seed: number, camera: CameraConfig = DEFAULT_CAMER
     lastShot: null,
     cell: { phase: "wait", q: poses.home, gripper: "open", held: null, motion: null, timer: 0, cycleStart: 0 },
     poses,
-    motions: planMotions(poses),
+    motions: planMotions(poses, opts.linSpeed ?? LIN_SPEED),
     bins: { ok: [], ng: [] },
     stats: { processed: 0, misjudged: 0, cycleTimes: [] },
   };
