@@ -15,6 +15,10 @@
 
 ### 👉 [🔗 전체 라인](https://arm-factory.vercel.app/line) · [로봇팔 랩](https://arm-factory.vercel.app) · [🏭 공장 라인](https://arm-factory.vercel.app/factory) · [🧸 인형뽑기](https://arm-factory.vercel.app/crane) · [📊 대시보드](https://arm-factory.vercel.app/dashboard)
 
+**🎬 데모 (37초)** — 전체 라인 → 공장 라인 → PLC 가상 시운전 → OEE 대시보드
+
+![Arm Factory 데모: 전체 라인, 공장 라인, PLC 래더, OEE 대시보드](docs/demo/demo.gif)
+
 | 🔗 전체 라인 — 뽑은 인형이 상자에 담겨 검사대로 | 🧸 인형뽑기 — 뽑은 인형을 로봇이 진열대로 |
 |:---:|:---:|
 | ![전체 라인](docs/screenshots/line.png) | ![인형뽑기](docs/screenshots/crane.png) |
@@ -631,9 +635,9 @@ npm run dev      # http://localhost:3000
 | 3 | 공장 라인: 컨베이어 → 비전 검사 → 로봇팔 분류 | ✅ |
 | 4 | 인형뽑기 크레인 + 통합 라인(로트·인형 검사·분류) + Supabase 랭킹 | ✅ |
 | 5 | 모든 화면 3D 시뮬레이터 (Three.js) + 크레인 앞뒤 이동 | ✅ |
-| 6 | 대시보드 (OEE·불량률) ✅ · PLC 가상 시운전 (래더 섀도 운전·배선도·직접 해 보기) ✅ · 데모 GIF·포트폴리오 연결 | 🚧 |
+| 6 | 대시보드 (OEE·불량률) ✅ · PLC 가상 시운전 (래더 섀도 운전·배선도·직접 해 보기) ✅ · 데모 GIF ✅ · 포트폴리오 연결 | 🚧 |
 
-다음 과제: **래더가 실제로 공장을 제어하도록 전환** (지금은 따라 계산만) · 데모 GIF · 포트폴리오 연결
+다음 과제: **래더가 실제로 공장을 제어하도록 전환** (지금은 따라 계산만) · 포트폴리오 연결
 
 <br>
 
