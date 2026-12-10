@@ -6,7 +6,7 @@
  *     속도 손실 = 로봇이 이상보다 느리게 돈 시간, 부품 대기 = 로봇이 다음 부품을 기다린 시간 (공회전·짧은 멈춤)
  * - 품질 = 바르게 분류한 수 ÷ 처리 수 (원래 불량으로 들어온 부품은 셀 잘못이 아님 → 입고 불량률로 따로)
  */
-import { createFactory, stepFactory } from "../factory/factory";
+import { type FactoryState, createFactory, stepFactory } from "../factory/factory";
 import { type ShiftRun } from "./shift";
 
 export type LossKind = "jam" | "recal" | "speed" | "wait" | "quality";
@@ -32,16 +32,35 @@ export interface Oee {
 const IDEAL_RUN = 1800; // 이상 사이클을 잴 때 돌리는 시간 (초)
 const idealCache = new Map<number, number>();
 
+/** 이상 사이클 재기 (화면이 얼지 않게 조금씩 진행할 수 있음) */
+export interface IdealRun {
+  seed: number;
+  f: FactoryState;
+  t: number; // 진행한 초
+}
+export const startIdeal = (seed: number): IdealRun => ({ seed, f: createFactory(seed, undefined, { linSpeed: 100 }), t: 0 });
+
+export function advanceIdeal(r: IdealRun, seconds: number): IdealRun {
+  let f = r.f;
+  const n = Math.min(Math.round(seconds * 60), Math.round((IDEAL_RUN - r.t) * 60));
+  for (let i = 0; i < n; i++) f = stepFactory(f, 1 / 60);
+  return { seed: r.seed, f, t: r.t + n / 60 };
+}
+
+/** 다 쟀으면 평균 사이클 (그리고 시드별로 기억), 아직이면 null */
+export function idealValue(r: IdealRun): number | null {
+  if (r.t < IDEAL_RUN - 1e-9) return null;
+  const ct = r.f.stats.cycleTimes;
+  const v = ct.reduce((a, b) => a + b, 0) / ct.length;
+  idealCache.set(r.seed, v);
+  return v;
+}
+
+export const cachedIdeal = (seed: number) => idealCache.get(seed) ?? null;
+
 /** 이상 사이클: 같은 공장을 직선 100% 로, 정지 없이 30분 돌린 평균 사이클 (시드별로 한 번만 계산) */
 export function idealCycle(seed: number): number {
-  const hit = idealCache.get(seed);
-  if (hit !== undefined) return hit;
-  let f = createFactory(seed, undefined, { linSpeed: 100 });
-  for (let i = 0; i < IDEAL_RUN * 60; i++) f = stepFactory(f, 1 / 60);
-  const ct = f.stats.cycleTimes;
-  const v = ct.reduce((a, b) => a + b, 0) / ct.length;
-  idealCache.set(seed, v);
-  return v;
+  return cachedIdeal(seed) ?? idealValue(advanceIdeal(startIdeal(seed), IDEAL_RUN))!;
 }
 
 const sumStops = (run: ShiftRun, kind: string) => run.stops.filter((s) => s.kind === kind).reduce((a, s) => a + s.end - s.start, 0);

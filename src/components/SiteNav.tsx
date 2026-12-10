@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/line", label: "🔗 전체 라인" },
   { href: "/crane", label: "🧸 인형뽑기" },
   { href: "/factory", label: "🏭 공장" },
+  { href: "/dashboard", label: "📊 대시보드" },
   { href: "/", label: "🦾 로봇팔 랩" },
 ] as const;
 
