@@ -368,6 +368,7 @@ export default function FactoryLab() {
           카메라 잡음은 다음 촬영부터 적용돼요. 25까지는 거의 항상 맞히고, 30부터는 정상품을 깨짐으로 잘못 거부하는 일이 늘어요.
         </p>
       </section>
+      <RobotCard fs={fs} />
     </div>
   );
 
@@ -399,10 +400,17 @@ export default function FactoryLab() {
         inset={<FactoryVisionThumb fs={fs} className={sim.inset} okClass={sim.ok} ngClass={sim.ng} />}
         hints={HINTS}
         tabs={[
-          { id: "run", label: "운전", content: runTab },
-          { id: "cam", label: "카메라", content: <CameraCard fs={fs} /> },
-          { id: "robot", label: "로봇 상태", content: <RobotCard fs={fs} /> },
-          { id: "stats", label: "집계", content: <StatsCard fs={fs} /> },
+          { id: "run", label: "운전·로봇", content: runTab },
+          {
+            id: "cam",
+            label: "카메라·집계",
+            content: (
+              <div className={sim.stack}>
+                <CameraCard fs={fs} />
+                <StatsCard fs={fs} />
+              </div>
+            ),
+          },
           { id: "plc", label: "PLC", content: <PlcPanel fs={fs} running={running} setRunning={setRunning} force={plcForce} setForce={setPlcForce} /> },
         ]}
       />
