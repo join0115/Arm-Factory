@@ -63,6 +63,9 @@ export function toggleInput(r: PlcRun, addr: Addr): PlcRun {
   return { ...r, forced: { ...r.forced, [addr]: !r.forced[addr] } };
 }
 
+/** 강제 입력을 모두 끔 (기억은 그대로) — 들어간 순간 공장 입력이 켜져 있어도 깨끗한 상태에서 시작할 수 있게 */
+export const clearForced = (r: PlcRun): PlcRun => ({ ...r, forced: Object.fromEntries(Object.keys(r.forced).map((k) => [k, false])), startPulse: 0 });
+
 /**
  * 따라 보기로 돌아가기: 강제 입력을 버리고 기억도 처음부터 (운전 버튼 한 번).
  * 공장은 래더가 제어하지 않으므로(섀도) 직접 해 보기에서 바뀐 기억을 이어 갈 이유가 없음.

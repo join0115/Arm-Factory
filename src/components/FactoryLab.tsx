@@ -7,6 +7,7 @@ import { type FactoryState, POSES, createFactory, runFactory, setCameraNoise } f
 import { DEFAULT_CAMERA } from "@/lib/factory/vision";
 import { DEFAULT_LINE as LINE, type Part } from "@/lib/factory/line";
 import { CameraCard, FactoryVisionThumb, RobotCard, StatsCard } from "./FactoryCards";
+import PlcPanel from "./plc/PlcPanel";
 import SimulatorShell from "./sim/SimulatorShell";
 import sim from "./sim/SimPanel.module.css";
 import Scene3D from "./three/Scene3D";
@@ -66,6 +67,7 @@ export default function FactoryLab() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [fs, setFs] = useState<FactoryState>(() => createFactory(SEED));
   const [running, setRunning] = useState(false);
+  const [plcForce, setPlcForce] = useState(false); // PLC 직접 해 보기 중에는 공장 운전을 막음
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [noise, setNoise] = useState(DEFAULT_CAMERA.noise);
   const changeNoise = (n: number) => {
@@ -332,7 +334,7 @@ export default function FactoryLab() {
       <section className={sim.sec} aria-label="조작반">
         <h3>조작반</h3>
         <div className={styles.controls}>
-          <button className={styles.primary} onClick={() => setRunning((r) => !r)}>
+          <button className={styles.primary} onClick={() => setRunning((r) => !r)} disabled={plcForce} title={plcForce ? "PLC 탭에서 직접 해 보기 중이에요" : undefined}>
             {running ? "⏸ 일시정지" : fs.time > 0 ? "▶ 이어서" : "▶ 시작"}
           </button>
           <div className={styles.speed} role="group" aria-label="배속">
@@ -401,6 +403,7 @@ export default function FactoryLab() {
           { id: "cam", label: "카메라", content: <CameraCard fs={fs} /> },
           { id: "robot", label: "로봇 상태", content: <RobotCard fs={fs} /> },
           { id: "stats", label: "집계", content: <StatsCard fs={fs} /> },
+          { id: "plc", label: "PLC", content: <PlcPanel fs={fs} running={running} setRunning={setRunning} force={plcForce} setForce={setPlcForce} /> },
         ]}
       />
     </div>

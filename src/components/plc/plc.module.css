@@ -1,0 +1,309 @@
+/* PLC 탭 — 켜짐은 초록 + 굵게 + ●, 꺼짐은 흐리게 + ○ (색만으로 구분하지 않음) */
+
+/* ── 위: 모드 · 상태 ── */
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.modes {
+  display: inline-flex;
+  border: 1px solid var(--sim-line, #2a313a);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.modes button {
+  background: transparent;
+  color: var(--sim-muted, #8b95a3);
+  border: 0;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.modes button + button {
+  border-left: 1px solid var(--sim-line, #2a313a);
+}
+.modes .modeOn {
+  background: var(--sim-accent, #3b82f6);
+  color: #fff;
+}
+.state {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--sim-muted, #8b95a3);
+}
+.runOn {
+  color: var(--sim-ok, #22c55e);
+  font-weight: 700;
+}
+.alarm {
+  color: var(--sim-ng, #ef4444);
+  font-weight: 700;
+}
+.help {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sim-muted, #8b95a3);
+}
+
+/* ── 직접 해 보기 ── */
+.panelBtns {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.panelBtns button {
+  flex: 1;
+  border-radius: 6px;
+  padding: 7px 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.startBtn {
+  background: var(--sim-text, #e6e9ee);
+  color: #0f1216;
+  border: 0;
+}
+.estop {
+  background: transparent;
+  color: var(--sim-ng, #ef4444);
+  border: 2px solid var(--sim-ng, #ef4444);
+}
+.estopOn {
+  background: var(--sim-ng, #ef4444);
+  color: #fff;
+}
+.inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.inputs button {
+  text-align: left;
+  background: transparent;
+  color: var(--sim-muted, #8b95a3);
+  border: 1px solid var(--sim-line, #2a313a);
+  border-radius: 5px;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.inputs .inOn {
+  color: var(--sim-ok, #22c55e);
+  border-color: var(--sim-ok, #22c55e);
+  font-weight: 700;
+}
+.tries {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sim-muted, #8b95a3);
+}
+.tries b {
+  color: var(--sim-text, #e6e9ee);
+}
+
+/* ── 배선도 ── */
+.wiring {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0;
+  font-size: 11px;
+}
+.side {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.side li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sim-muted, #8b95a3);
+  min-width: 0;
+}
+.device {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 74px;
+}
+.line {
+  flex: 1;
+  min-width: 8px;
+  border-top: 1px solid #39424d;
+}
+.term {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.side li.on {
+  color: var(--sim-ok, #22c55e);
+  font-weight: 700;
+}
+.side li.on .line {
+  border-top: 3px solid var(--sim-ok, #22c55e);
+}
+.right li {
+  justify-content: flex-start;
+}
+.cpu {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  margin: 0 4px;
+  padding: 0 8px;
+  border: 1px solid var(--sim-line, #2a313a);
+  border-radius: 6px;
+  background: #232a33;
+}
+.cpu small {
+  color: var(--sim-muted, #8b95a3);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* ── 래더 ── */
+.ladder {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ladder > li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 6px;
+  border-left: 3px solid #39424d; /* 왼쪽 모선 */
+  padding-left: 6px;
+}
+.ladder > li.rungOn {
+  border-left-color: var(--sim-ok, #22c55e);
+}
+.rungNo {
+  font-size: 11px;
+  color: var(--sim-muted, #8b95a3);
+  padding-top: 4px;
+}
+.rungBody {
+  min-width: 0;
+}
+.rungLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.series {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.parallel {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 4px;
+  border-left: 1px solid #39424d;
+  border-right: 1px solid #39424d;
+}
+.contact,
+.coil {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 5px;
+  border: 1px solid #39424d;
+  border-radius: 4px;
+  color: var(--sim-muted, #8b95a3);
+  font-size: 11px;
+  line-height: 1.2;
+}
+.contact .sym {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+}
+.contact small,
+.coil small {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.contact.on {
+  color: var(--sim-ok, #22c55e);
+  border: 2px solid var(--sim-ok, #22c55e);
+  font-weight: 700;
+}
+.wire {
+  flex: 1;
+  min-width: 8px;
+  border-top: 1px dashed #39424d;
+}
+.rungOn .wire {
+  border-top: 2px solid var(--sim-ok, #22c55e);
+}
+.coil {
+  border-radius: 999px;
+  min-width: 76px;
+}
+.coil.on {
+  color: var(--sim-ok, #22c55e);
+  border: 2px solid var(--sim-ok, #22c55e);
+  font-weight: 700;
+}
+.timer {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin-top: 2px;
+  background: #232a33;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.timer span {
+  display: block;
+  height: 100%;
+  background: var(--sim-warn, #f2c230);
+}
+.note {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--sim-muted, #8b95a3);
+}
+
+.clear {
+  margin-top: 6px;
+  width: 100%;
+  background: transparent;
+  color: var(--sim-text, #e6e9ee);
+  border: 1px dashed var(--sim-line, #2a313a);
+  border-radius: 5px;
+  padding: 5px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* 방금 켜졌다 꺼진 펄스 (지금은 꺼짐) */
+.side li.recent {
+  color: var(--sim-text, #e6e9ee);
+}
+.side li.recent .line {
+  border-top: 1px dashed var(--sim-ok, #22c55e);
+}

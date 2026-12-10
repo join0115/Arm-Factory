@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type FactoryState, createFactory, stepFactory } from "../factory/factory";
-import { backToFollow, enterForce, followTick, forceTick, recentlyOn, startFollow, toggleInput } from "./plcRun";
+import { backToFollow, clearForced, enterForce, followTick, forceTick, recentlyOn, startFollow, toggleInput } from "./plcRun";
 
 const DT = 1 / 60;
 
@@ -49,6 +49,12 @@ describe("직접 해 보기 — 강제 입력", () => {
     expect(forceTick(pressed, 0.1).inputs.X5).toBe(true);
     expect(forceTick(forceTick(pressed, 0.31), DT).inputs.X5).toBe(false);
     expect(toggleInput(toggleInput(base, "X0"), "X0").forced.X0).toBe(false);
+  });
+
+  it("입력 모두 끄기: 강제 입력이 전부 0 (비상정지 포함), 기억은 그대로", () => {
+    const r = clearForced(toggleInput(toggleInput(base, "X0"), "X4"));
+    expect(Object.values(r.forced).some(Boolean)).toBe(false);
+    expect(r.memory).toBe(base.memory);
   });
 
   it("센서 고장을 한 번에 5초 흘려도 타이머는 3초에서 멈추고 알람", () => {
