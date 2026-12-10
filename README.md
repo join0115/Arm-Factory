@@ -10,7 +10,7 @@
 [![CI](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml/badge.svg)](https://github.com/join0115/Arm-Factory/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Vitest](https://img.shields.io/badge/tests-523%20passed-brightgreen?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/tests-547%20passed-brightgreen?logo=vitest&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
 ### 👉 [🔗 전체 라인](https://arm-factory.vercel.app/line) · [로봇팔 랩](https://arm-factory.vercel.app) · [🏭 공장 라인](https://arm-factory.vercel.app/factory) · [🧸 인형뽑기](https://arm-factory.vercel.app/crane) · [📊 대시보드](https://arm-factory.vercel.app/dashboard)
@@ -75,7 +75,7 @@
 | 🎮 3D | Three.js — 상태 칩 · 3D/2D 전환(선택 기억) · 마우스 회전·이동·확대 · 3D가 안 되면 자동으로 2D, 첫 화면에는 3D 코드를 싣지 않음 |
 | 📊 대시보드 | 8시간 근무(점심 60분, 걸림 평균 45분 간격·1~3분, 재보정 5분), 카메라 잡음 10 + 시간당 10(최대 60), 같은 시드 = 같은 결과 |
 | ☁ 서버 | Supabase — 게스트 로그인, 행 단위 보안(RLS), 점수 규칙을 서버에서 다시 검사, 상위 10명 랭킹 |
-| ✅ 테스트 | Vitest **544개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
+| ✅ 테스트 | Vitest **547개** · GitHub Actions(타입 검사·린트·테스트·빌드) · 버그 주입으로 테스트 자체도 검증 |
 
 <br>
 
@@ -481,6 +481,12 @@ graph LR
 - **해결**: 타이머 줄에 "알람 기억이 없을 때만"(/M2) 조건을 추가 → 알람 중에는 타이머가 0으로, 리셋 뒤 다시 3초를 셈.
   또 알람 줄이 운전 줄보다 아래라 운전은 **1스캔 늦게** 멈추는데, 이건 실제 PLC도 같아서 테스트를 그에 맞춤
 
+### ㉙ (6주차) 화면이 조금만 느려지면 PLC "집기 시작" 신호가 사라짐 (최종 검토에서 발견)
+- 화면은 한 프레임에 공장을 여러 걸음(1/60초씩) 진행하는데, PLC는 **프레임 끝에 한 번만** 스캔 → 한 걸음만 켜지는 집기 신호(Y1)를 건너뜀
+- **측정**: 50fps 화면에서 로봇은 18번 집었는데 Y1 표시 **0번** (60fps에서 걸음마다 스캔하던 테스트는 통과해서 놓침)
+- **해결**: 공장과 PLC를 한 상태로 묶어 **걸음마다 스캔** (`followFrame`, 공장 결과는 `runFactory` 와 똑같음을 테스트) →
+  50·20fps, 2×·4× 배속에서도 집을 때마다 Y1, 매 프레임 벨트 = Y0. 예전 방식으로 되돌리면 테스트가 실패하는 것도 확인
+
 <br>
 
 ## ✅ 테스트 현황
@@ -542,7 +548,7 @@ src/lib/dashboard/
 src/lib/plc/
 ├── scan.test.ts        #  9개 — a/b접점, 직렬·병렬 진리표, 같은 스캔 연쇄, 자기유지, SET/RST, TON(끊기면 처음부터·큰 시간), 접점 표시
 ├── program.test.ts     #  4개 — 10분 매 걸음 래더 출력 = 공장 동작, 비상정지, 센서 고장 알람·리셋, 모든 줄 설명·신호 표
-└── plcRun.test.ts      #  8개 — 따라 보기 첫 스캔, 한 스캔 펄스 0.5초 표시, 직접 해 보기 입력·비상정지·운전 펄스·모두 끄기, 돌아오기
+└── plcRun.test.ts      # 11개 — 따라 보기 첫 스캔(운전 버튼은 한 스캔만), 한 프레임 = 공장 결과 그대로 + 걸음마다 스캔(느린 화면·배속에도 집기 신호), 한 스캔 펄스 0.5초 표시, 직접 해 보기 입력·비상정지·운전 펄스·모두 끄기, 돌아오기
 
 src/lib/sim/
 └── viewMode.test.ts    # 10개 — 3D/2D 저장 값 검사(손상 처리), 탭 키보드 이동

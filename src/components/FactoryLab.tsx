@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_ARM as ARM, forwardKinematics, jointPositions } from "@/lib/robotics/kinematics";
 import { type View, fitView, worldToScreen } from "@/lib/robotics/view";
-import { type FactoryState, POSES, createFactory, runFactory, setCameraNoise } from "@/lib/factory/factory";
+import { type FactoryState, POSES, createFactory, setCameraNoise } from "@/lib/factory/factory";
+import { type PlcRun, followFrame, startFollow } from "@/lib/plc/plcRun";
 import { DEFAULT_CAMERA } from "@/lib/factory/vision";
 import { DEFAULT_LINE as LINE, type Part } from "@/lib/factory/line";
 import { CameraCard, FactoryVisionThumb, RobotCard, StatsCard } from "./FactoryCards";
@@ -65,14 +66,17 @@ export default function FactoryLab() {
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // 2D 보기 칸 (3D/2D 전환으로 다시 생길 수 있음)
   const [can3d, setCan3d] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [fs, setFs] = useState<FactoryState>(() => createFactory(SEED));
+  // 공장과 PLC(섀도)를 한 상태로: 한 프레임의 여러 걸음마다 PLC 도 스캔해야 한 걸음짜리 신호를 놓치지 않음
+  const [world, setWorld] = useState<{ fs: FactoryState; plc: PlcRun }>(() => ({ fs: createFactory(SEED), plc: startFollow() }));
+  const fs = world.fs;
+  const setPlc = useCallback((f: (r: PlcRun) => PlcRun) => setWorld((s) => ({ ...s, plc: f(s.plc) })), []);
   const [running, setRunning] = useState(false);
   const [plcForce, setPlcForce] = useState(false); // PLC 직접 해 보기 중에는 공장 운전을 막음
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [noise, setNoise] = useState(DEFAULT_CAMERA.noise);
   const changeNoise = (n: number) => {
     setNoise(n);
-    setFs((s) => setCameraNoise(s, n)); // 다음 촬영부터 적용
+    setWorld((s) => ({ ...s, fs: setCameraNoise(s.fs, n) })); // 다음 촬영부터 적용
   };
   const [size, setSize] = useState({ w: 900, h: 450 });
   const status = useMemo(() => factoryChips(fs, running), [fs, running]);
@@ -95,7 +99,7 @@ export default function FactoryLab() {
     return () => ro.disconnect();
   }, [wrapEl]);
 
-  // ── 시간 흐르기: 계산은 runFactory(테스트됨), 여기는 화면 시간을 넘겨주기만 ──
+  // ── 시간 흐르기: 계산은 followFrame(= runFactory 와 같은 결과 + 걸음마다 PLC 스캔, 테스트됨), 여기는 화면 시간을 넘겨주기만 ──
   useEffect(() => {
     if (!running) return;
     let raf = 0;
@@ -103,7 +107,11 @@ export default function FactoryLab() {
     const frame = (now: number) => {
       const dt = last === null ? 0 : (now - last) / 1000;
       last = now;
-      if (dt > 0) setFs((s) => runFactory(s, dt, speed));
+      if (dt > 0)
+        setWorld((s) => {
+          const r = followFrame(s.plc, s.fs, dt, speed);
+          return { fs: r.fs, plc: r.run };
+        });
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -314,7 +322,7 @@ export default function FactoryLab() {
     setRunning(false);
     beltRef.current = { offset: 0, prev: new Map() };
     shotRef.current = { id: -1, at: -Infinity };
-    setFs(createFactory(SEED, { ...DEFAULT_CAMERA, noise })); // 잡음 설정은 유지
+    setWorld((s) => ({ fs: createFactory(SEED, { ...DEFAULT_CAMERA, noise }), plc: plcForce ? s.plc : startFollow() })); // 잡음 설정은 유지, PLC 도 처음부터
   };
 
   const view2d = (
@@ -411,7 +419,7 @@ export default function FactoryLab() {
               </div>
             ),
           },
-          { id: "plc", label: "PLC", content: <PlcPanel fs={fs} running={running} setRunning={setRunning} force={plcForce} setForce={setPlcForce} /> },
+          { id: "plc", label: "PLC", content: <PlcPanel fs={fs} run={world.plc} setRun={setPlc} running={running} setRunning={setRunning} force={plcForce} setForce={setPlcForce} /> },
         ]}
       />
     </div>

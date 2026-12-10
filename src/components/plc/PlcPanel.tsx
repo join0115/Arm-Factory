@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { type FactoryState } from "@/lib/factory/factory";
 import { type Addr } from "@/lib/plc/ladder";
 import { FACTORY_PROGRAM, IO_TABLE } from "@/lib/plc/program";
-import { type PlcRun, backToFollow, clearForced, enterForce, followTick, forceTick, startFollow, toggleInput } from "@/lib/plc/plcRun";
+import { type PlcRun, backToFollow, clearForced, enterForce, forceTick, toggleInput } from "@/lib/plc/plcRun";
 import sim from "../sim/SimPanel.module.css";
 import LadderView from "./LadderView";
 import WiringView from "./WiringView";
@@ -12,6 +12,8 @@ import styles from "./plc.module.css";
 
 interface Props {
   fs: FactoryState;
+  run: PlcRun; // 따라 보기 스캔은 공장 화면이 걸음마다 함 (followFrame)
+  setRun: (f: (r: PlcRun) => PlcRun) => void;
   running: boolean;
   setRunning: (r: boolean) => void;
   force: boolean; // 직접 해 보기 중 (공장 운전 버튼을 막는 데도 씀)
@@ -21,16 +23,8 @@ interface Props {
 const FORCE_INPUTS = IO_TABLE.filter((p) => p.dir === "in" && p.addr !== "X4" && p.addr !== "X5");
 
 /** PLC 탭: 계산은 plcRun.ts(테스트됨), 여기는 시간을 넘기고 그리기만 */
-export default function PlcPanel({ fs, running, setRunning, force, setForce }: Props) {
-  const [run, setRun] = useState<PlcRun>(() => followTick(startFollow(), fs, 0));
-  const [seen, setSeen] = useState(fs.time);
+export default function PlcPanel({ fs, run, setRun, running, setRunning, force, setForce }: Props) {
   const wasRunning = useRef(false);
-
-  // 따라 보기: 공장 시간이 흐르면 같은 상태로 한 번 스캔 (렌더 중 상태 맞추기 — React 권장 방식)
-  if (!force && fs.time !== seen) {
-    setSeen(fs.time);
-    setRun(fs.time < seen ? followTick(startFollow(), fs, 0) : followTick(run, fs, fs.time - seen)); // 처음부터 → PLC 도 처음부터
-  }
 
   // 직접 해 보기: 공장은 멈추고, PLC 만 화면 시간으로 계속 스캔 (타이머가 실제 초로 흐름)
   useEffect(() => {
@@ -45,18 +39,17 @@ export default function PlcPanel({ fs, running, setRunning, force, setForce }: P
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [force]);
+  }, [force, setRun]);
 
   const toForce = () => {
     wasRunning.current = running;
     setRunning(false);
     setForce(true);
-    setRun(enterForce(run, fs));
+    setRun((r) => enterForce(r, fs));
   };
   const toFollow = () => {
     setForce(false);
-    setSeen(fs.time);
-    setRun(followTick(backToFollow(run), fs, 0));
+    setRun(backToFollow); // 기억을 비우고, 공장이 다시 돌면 첫 스캔에 운전 버튼
     setRunning(wasRunning.current);
   };
   const press = (a: Addr) => setRun((r) => toggleInput(r, a));

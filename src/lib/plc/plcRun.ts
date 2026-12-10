@@ -3,8 +3,8 @@
  * - 따라 보기: 공장 상태에서 입력을 읽어 나란히 스캔 (공장 제어는 그대로, 섀도 운전)
  * - 직접 해 보기: 공장은 멈추고, 사람이 켠 입력으로 스캔 (강제 입력)
  */
-import { type FactoryState } from "../factory/factory";
-import { readInputs } from "./factoryIo";
+import { type FactoryState, stepFactory } from "../factory/factory";
+import { readInputs, sensingView } from "./factoryIo";
 import { type Addr } from "./ladder";
 import { FACTORY_PROGRAM } from "./program";
 import { type Bits, EMPTY_MEMORY, type PlcMemory, type ScanResult, scan } from "./scan";
@@ -47,8 +47,33 @@ function tick(r: PlcRun, inputs: Bits, dt: number): PlcRun {
   return { ...r, memory: last.memory, inputs, last, scans: r.scans + 1, lastOnAt, clock, startPulse: Math.max(0, r.startPulse - dt) };
 }
 
-export const followTick = (r: PlcRun, fs: FactoryState, dt: number): PlcRun =>
-  tick(r, readInputs(fs, { start: r.startPulse > 0, estop: false }), dt);
+/** 따라 보기 한 스캔. 운전 버튼은 따라 보기를 시작한 첫 스캔에만 눌림 */
+export const followTick = (r: PlcRun, fs: FactoryState, dt: number): PlcRun => ({
+  ...tick(r, readInputs(fs, { start: r.startPulse > 0, estop: false }), dt),
+  startPulse: 0,
+});
+
+// runFactory(factory.ts)와 같은 나누기 — 공장 코드를 바꾸지 않으려고 값을 옮겨 둠, 결과가 같은지는 테스트로 확인
+const MAX_FRAME_DT = 0.1;
+const MAX_STEP = 1 / 60;
+
+/**
+ * 화면 한 프레임: 공장을 runFactory 와 똑같이 여러 걸음 진행하면서, 걸음마다 공장이 결정하는 순간의
+ * 신호(벨트 이동 직후 = sensingView)로 한 번씩 스캔. 프레임 끝 상태만 보면 한 걸음짜리 신호(집기 시작)를 놓침.
+ */
+export function followFrame(r: PlcRun, fs: FactoryState, realDt: number, speed: number): { fs: FactoryState; run: PlcRun } {
+  const total = Math.min(realDt, MAX_FRAME_DT) * speed;
+  if (!(total > 0)) return { fs, run: r };
+  const n = Math.ceil(total / MAX_STEP - 1e-9);
+  const h = total / n;
+  let s = fs;
+  let run = r;
+  for (let i = 0; i < n; i++) {
+    run = followTick(run, sensingView(s, h), h);
+    s = stepFactory(s, h);
+  }
+  return { fs: s, run };
+}
 
 /** 직접 해 보기로: 지금 공장의 입력을 시작값으로 (운전 버튼은 뗀 상태) */
 export function enterForce(r: PlcRun, fs: FactoryState): PlcRun {
