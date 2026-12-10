@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { type Oee } from "@/lib/dashboard/oee";
 import { SHIFT, type ShiftConfig } from "@/lib/dashboard/stops";
+import Charts from "./charts";
 import { useShiftRun } from "./useShiftRun";
 import styles from "./Dashboard.module.css";
 
@@ -103,7 +104,7 @@ function Summary({ o, prev }: { o: Oee; prev: Oee | null }) {
 
 export default function Dashboard() {
   const [cfg, setCfg] = useState<ShiftConfig>(DEFAULT);
-  const { computing, measuringIdeal, progress, clock, result, previous, error, rerun } = useShiftRun(DEFAULT);
+  const { computing, measuringIdeal, progress, clock, result, summary, previous, error, rerun } = useShiftRun(DEFAULT);
 
   return (
     <section className={styles.board} aria-label="OEE 대시보드">
@@ -138,11 +139,15 @@ export default function Dashboard() {
       </p>
 
       {result ? (
-        <Summary o={result} prev={previous} />
+        <>
+          <Summary o={result} prev={previous} />
+          {summary && <Charts o={result} s={summary} />}
+        </>
       ) : computing && previous ? (
-        // 다시 계산하는 동안 이전 결과를 흐리게 (화면이 출렁이지 않게)
+        // 다시 계산하는 동안 이전 결과를 흐리게 (화면이 출렁이지 않게) — summary 는 아직 이전 결과의 것
         <div className={styles.stale} aria-hidden>
           <Summary o={previous} prev={null} />
+          {summary && <Charts o={previous} s={summary} />}
         </div>
       ) : (
         <div className={styles.placeholder}>8시간 근무를 계산하고 있어요</div>

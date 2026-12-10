@@ -62,4 +62,12 @@ describe("교대 근무 실행기", () => {
     expect(missorted({ part: part("color"), verdict: "ok" } as never)).toBe(true);
     expect(missorted({ part: part("color"), verdict: "chipped" } as never)).toBe(false);
   });
+
+  it("입고 불량을 종류별로 셈: 깨짐 + 색 = 입고 불량, 둘 다 나옴", () => {
+    const r = advanceShift(createShift(cfg, LEN), 1e9);
+    const sum = (k: "chipped" | "color" | "incomingDefects") => r.hours.reduce((a, h) => a + h[k], 0);
+    expect(sum("chipped") + sum("color")).toBe(sum("incomingDefects"));
+    expect(sum("chipped")).toBeGreaterThan(0);
+    expect(sum("color")).toBeGreaterThan(0);
+  });
 });

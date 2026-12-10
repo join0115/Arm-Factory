@@ -63,7 +63,6 @@ export function idealCycle(seed: number): number {
   return cachedIdeal(seed) ?? idealValue(advanceIdeal(startIdeal(seed), IDEAL_RUN))!;
 }
 
-const sumStops = (run: ShiftRun, kind: string) => run.stops.filter((s) => s.kind === kind).reduce((a, s) => a + s.end - s.start, 0);
 const min = (s: number) => Math.round(s / 60);
 
 function diagnose(top: LossKind, o: Omit<Oee, "diagnosis">, run: ShiftRun): string {
@@ -84,8 +83,9 @@ function diagnose(top: LossKind, o: Omit<Oee, "diagnosis">, run: ShiftRun): stri
 }
 
 export function computeOee(run: ShiftRun, ideal: number): Oee {
-  const planned = run.length - sumStops(run, "lunch");
-  const downtime = { jam: sumStops(run, "jam"), recal: sumStops(run, "recal") };
+  // 정지는 실제로 멈춰 있던 시간으로 (계획표 시각은 걸음 중간에 걸칠 수 있어서) → 가동 + 정지 = 근무가 정확히 맞음
+  const planned = run.length - run.stopped.lunch;
+  const downtime = { jam: run.stopped.jam, recal: run.stopped.recal };
   const runTime = run.runTime;
   const processed = run.hours.reduce((a, h) => a + h.processed, 0);
   const missorted = run.hours.reduce((a, h) => a + h.missorted, 0);

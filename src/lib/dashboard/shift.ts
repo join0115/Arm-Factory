@@ -16,6 +16,8 @@ export interface HourStat {
   ngBin: number;
   missorted: number; // 상자를 잘못 고른 수
   incomingDefects: number; // 들어온 부품이 원래 불량인 수 (입고 품질)
+  chipped: number; // 그중 깨짐
+  color: number; // 그중 색 불량
 }
 export interface ShiftRun {
   cfg: ShiftConfig;
@@ -27,7 +29,10 @@ export interface ShiftRun {
   sinceRecal: number; // 마지막 재보정 뒤 가동 초
   minutes: MinuteState[]; // 1분마다 그 분이 시작할 때의 상태
   hours: HourStat[]; // 1시간 단위 집계
-  runTime: number; // 실제 가동 초
+  runSteps: number; // 실제 가동 걸음 수 (정수로 세서 오차 없음)
+  stopSteps: Record<StopKind, number>; // 실제로 멈춰 있던 걸음 수 (정지 종류별)
+  runTime: number; // 실제 가동 초 = runSteps × DT
+  stopped: Record<StopKind, number>; // 실제로 멈춰 있던 초 — 가동 + 정지 합 = 근무 (정지가 걸음 중간에 걸쳐도)
 }
 
 /** 재보정 뒤 가동 초 → 카메라 잡음 */
@@ -38,7 +43,7 @@ export const missorted = (b: Binned) => (b.verdict === "ok") !== (b.part.defect 
 
 export const shiftDone = (r: ShiftRun) => r.clock >= r.length - 1e-9;
 
-const emptyHour = (): HourStat => ({ processed: 0, okBin: 0, ngBin: 0, missorted: 0, incomingDefects: 0 });
+const emptyHour = (): HourStat => ({ processed: 0, okBin: 0, ngBin: 0, missorted: 0, incomingDefects: 0, chipped: 0, color: 0 });
 
 export function createShift(cfg: ShiftConfig, length: number = SHIFT.length): ShiftRun {
   const factory = createFactory(cfg.seed, { ...DEFAULT_CAMERA, noise: NOISE.base }, { linSpeed: cfg.linSpeed });
@@ -52,7 +57,10 @@ export function createShift(cfg: ShiftConfig, length: number = SHIFT.length): Sh
     sinceRecal: 0,
     minutes: [],
     hours: Array.from({ length: Math.ceil(length / 3600) }, emptyHour),
+    runSteps: 0,
+    stopSteps: { lunch: 0, jam: 0, recal: 0 },
     runTime: 0,
+    stopped: { lunch: 0, jam: 0, recal: 0 },
   };
 }
 
@@ -60,7 +68,8 @@ export function createShift(cfg: ShiftConfig, length: number = SHIFT.length): Sh
 export function advanceShift(run: ShiftRun, seconds: number): ShiftRun {
   const total = Math.round(run.length / DT);
   const target = Math.min(total, run.steps + Math.round(seconds / DT));
-  let { steps, factory, sinceRecal, runTime } = run;
+  let { steps, factory, sinceRecal, runSteps } = run;
+  const stopSteps = { ...run.stopSteps };
   const minutes = [...run.minutes];
   const hours = run.hours.map((h) => ({ ...h }));
   let si = 0; // 정지 목록에서 지금 볼 자리
@@ -79,6 +88,7 @@ export function advanceShift(run: ShiftRun, seconds: number): ShiftRun {
     }
 
     if (stop) {
+      stopSteps[stop.kind]++;
       // 재보정이 끝나는 걸음에서 잡음 기준을 처음으로
       if (stop.kind === "recal" && t + DT >= stop.end - 1e-9) sinceRecal = 0;
       continue;
@@ -87,7 +97,7 @@ export function advanceShift(run: ShiftRun, seconds: number): ShiftRun {
     const okBefore = factory.bins.ok.length;
     const ngBefore = factory.bins.ng.length;
     factory = stepFactory(factory, DT);
-    runTime += DT;
+    runSteps++;
     sinceRecal += DT;
     // 이번 걸음에 상자에 새로 들어간 부품 (늘어난 쪽 상자의 끝)
     const added = factory.bins.ok.length > okBefore ? factory.bins.ok.at(-1) : factory.bins.ng.length > ngBefore ? factory.bins.ng.at(-1) : undefined;
@@ -97,9 +107,13 @@ export function advanceShift(run: ShiftRun, seconds: number): ShiftRun {
       if (added.verdict === "ok") h.okBin++;
       else h.ngBin++;
       if (missorted(added)) h.missorted++;
-      if (added.part.defect !== "none") h.incomingDefects++;
+      if (added.part.defect !== "none") {
+        h.incomingDefects++;
+        h[added.part.defect]++;
+      }
     }
   }
 
-  return { ...run, steps, clock: steps * DT, factory, sinceRecal, minutes, hours, runTime };
+  const stopped = { lunch: stopSteps.lunch * DT, jam: stopSteps.jam * DT, recal: stopSteps.recal * DT };
+  return { ...run, steps, clock: steps * DT, factory, sinceRecal, minutes, hours, runSteps, stopSteps, runTime: runSteps * DT, stopped };
 }

@@ -8,6 +8,8 @@ const hour = (processed: number, missorted: number, incomingDefects: number): Ho
   ngBin: incomingDefects,
   missorted,
   incomingDefects,
+  chipped: Math.ceil(incomingDefects / 2),
+  color: Math.floor(incomingDefects / 2),
 });
 
 /** 손계산용 가짜 근무: 8h, 점심 60분·걸림 30분·재보정 15분, 가동 22500초, 3000개 처리, 오분류 30, 입고 불량 510 */
@@ -20,6 +22,7 @@ const fake = {
     { kind: "recal", start: 18000, end: 18900 },
   ],
   runTime: 22500,
+  stopped: { jam: 1800, lunch: 3600, recal: 900 },
   hours: [hour(1500, 10, 255), hour(1500, 20, 255)],
   factory: { stats: { processed: 3000, misjudged: 0, cycleTimes: [6.5, 6.7] } },
 } as unknown as ShiftRun;
